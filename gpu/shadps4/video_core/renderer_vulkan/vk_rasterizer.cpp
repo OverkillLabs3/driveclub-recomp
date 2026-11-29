@@ -2061,28 +2061,52 @@ void Rasterizer::DispatchRecord(const ComputePipeline* pipeline) {
         runtime.FlushBarriers();
     }
 
-    scheduler.EndRendering();
-    mark();
-    pipeline->BindResources(set_writes, push_data);
+    static const bool skip_dead_taa_enabled = [] {
+        const char* env = std::getenv("BB_SKIP_DEAD_TAA");
+        return !(env && env[0] == '0');
+    }();
 
-    const vk::Pipeline handle = pipeline->Handle();
-    const u32 dim_x = cs_program.dim_x, dim_y = cs_program.dim_y, dim_z = cs_program.dim_z;
-    const vk::Buffer crumb_handle = BB_DIAGNOSTICS && BbRecent::crumb ? crumb_buffer->Handle() : vk::Buffer{};
-    const u32 crumb = BB_DIAGNOSTICS ? BbRecent::next.load(std::memory_order_relaxed) + 1 : 0;
-    BbRecent::Dispatch(cs.pgm_hash, dim_x, dim_y, dim_z);
-    if (FrameCapture::Active()) {
-        FrameCapture::Dispatch(cs.pgm_hash, dim_x, dim_y, dim_z);
-    }
-    scheduler.Record([=](vk::CommandBuffer cmdbuf) {
-        cmdbuf.bindPipeline(vk::PipelineBindPoint::eCompute, handle);
-        cmdbuf.dispatch(dim_x, dim_y, dim_z);
-        if (crumb_handle) {
-            cmdbuf.writeBufferMarkerAMD(vk::PipelineStageFlagBits::eTopOfPipe, crumb_handle, 0, crumb);
+    // Dead TAA history copy: when DriveAA replaced a maskless 6-image TAA dispatch this frame,
+    // the immediate history-copy dispatch writes only to the game's TAA history buffers that are
+    // read solely by that skipped TAA shader.
+    if (skip_dead_taa_enabled && dead_taa_output && drive_aa->Active() &&
+        bound_images.size() == 4 && cs.images.size() == 4 &&
+        std::ranges::none_of(cs.buffers, [](const auto& b) { return b.is_written; })) {
+        bool reads_out = false;
+        bool writes_hist_color = false;
+        bool writes_hist_depth = false;
+        bool writes_other = false;
+        for (u32 i = 0; i < 4; ++i) {
+            const auto id = bound_images[i];
+            if (cs.images[i].is_written) {
+                if (id == dead_taa_hist_color) {
+                    writes_hist_color = true;
+                } else if (id == dead_taa_hist_depth) {
+                    writes_hist_depth = true;
+                } else {
+                    writes_other = true;
+                }
+            } else if (id == dead_taa_output) {
+                reads_out = true;
+            }
         }
-    });
-    DebugState.IncDispatch();
+        if (reads_out && writes_hist_color && writes_hist_depth && !writes_other) {
+            dead_taa_output = {};
+            dead_taa_hist_color = {};
+            dead_taa_hist_depth = {};
+            ResetBindings(true);
+            return;
+        }
+    }
 
-    // The game's temporal anti-aliasing pass: FSR or DLSS replaces its result.
+    // Detect the game's temporal anti-aliasing pass BEFORE dispatching it: when image_count == 6
+    // (racing, no menu/fade masks written) and no other image or SSBO is written, DriveAA replaces
+    // 100% of bound_images[out] without reading it, so the game's own TAA dispatch is dead work.
+    bool matched_taa = false;
+    bool skip_game_taa = false;
+    u32 taa_out = 0;
+    bool taa_dc_ok = false;
+    DriveAA::DcInputs taa_dc_inputs{};
     if (drive_aa->Active() && fg_depth) {
         const auto format = [&](u32 i) {
             return texture_cache.GetImage(bound_images[i]).info.pixel_format;
@@ -2095,7 +2119,7 @@ void Rasterizer::DispatchRecord(const ComputePipeline* pipeline) {
             format(image_count - 1) == vk::Format::eR32Sfloat) {
             // Menu cameras use one or two R8 masks before the HDR result. The
             // eight-image variant appears across pre-race camera fade transitions.
-            // Keep the game's dispatch so it still produces masks for later passes.
+            // Keep the game's dispatch when masks are present so later passes get them.
             const bool one_mask = image_count == 7;
             const bool two_masks = image_count == 8;
             const bool valid_mask = image_count == 6 ||
@@ -2108,42 +2132,87 @@ void Rasterizer::DispatchRecord(const ComputePipeline* pipeline) {
             const u32 out = two_masks ? 5 : one_mask ? 4 :
                 cs.images[3].is_written ? 3 : cs.images[4].is_written ? 4 : 0;
             if (valid_mask && out && cs.images[out].is_written && format(out) == hdr) {
-                DriveAA::DcInputs dc_inputs{};
-                bool dc_ok = false;
+                matched_taa = true;
+                taa_out = out;
                 if (cs.buffers.size() >= 3 &&
                     !cs.buffers[0].IsSpecial() && !cs.buffers[1].IsSpecial() && !cs.buffers[2].IsSpecial()) {
                     const u64 alignment = instance.StorageMinAlignment();
-                    dc_ok = true;
+                    taa_dc_ok = true;
                     for (u32 b = 0; b < 3; ++b) {
                         const auto sharp = cs.buffers[b].GetSharp(cs);
                         const VAddr addr = sharp.base_address;
                         const u32 size = sharp.GetSize();
                         if (!addr || !size) {
-                            dc_ok = false;
+                            taa_dc_ok = false;
                             break;
                         }
                         auto [buf, offset] = buffer_cache.ObtainBuffer(addr, size, false);
                         if (!buf) {
-                            dc_ok = false;
+                            taa_dc_ok = false;
                             break;
                         }
                         const u64 offset_aligned = Common::AlignDown(offset, alignment);
                         const u64 adjust = offset - offset_aligned;
-                        dc_inputs.buffers[b] = {
+                        taa_dc_inputs.buffers[b] = {
                             .buffer = buf->Handle(),
                             .offset = offset_aligned,
                             .size = size + adjust,
                         };
-                        dc_inputs.dword_offsets[b] = static_cast<u32>(adjust / 4);
+                        taa_dc_inputs.dword_offsets[b] = static_cast<u32>(adjust / 4);
                     }
-                    if (dc_ok && memory->IsValidGpuMapping(cs.buffers[0].GetSharp(cs).base_address, 0)) {
+                    if (taa_dc_ok && memory->IsValidGpuMapping(cs.buffers[0].GetSharp(cs).base_address, 0)) {
                         const auto* f0 = reinterpret_cast<const float*>(cs.buffers[0].GetSharp(cs).base_address);
-                        dc_inputs.tan_half_fov_y = f0[93];
+                        taa_dc_inputs.tan_half_fov_y = f0[93];
                     }
                 }
-                drive_aa->OnTaa(bound_images[0], fg_depth, bound_images[out], bound_images[1],
-                                dc_ok ? &dc_inputs : nullptr);
+                if (skip_dead_taa_enabled && image_count == 6 &&
+                    std::ranges::none_of(cs.buffers, [](const auto& b) { return b.is_written; })) {
+                    bool only_out_written = true;
+                    for (u32 i = 0; i < image_count; ++i) {
+                        if (i != out && cs.images[i].is_written) {
+                            only_out_written = false;
+                            break;
+                        }
+                    }
+                    if (only_out_written &&
+                        drive_aa->WillReplaceTaa(bound_images[0], fg_depth, bound_images[out], taa_dc_ok)) {
+                        skip_game_taa = true;
+                    }
+                }
             }
+        }
+    }
+
+    scheduler.EndRendering();
+    if (!skip_game_taa) {
+        mark();
+        pipeline->BindResources(set_writes, push_data);
+
+        const vk::Pipeline handle = pipeline->Handle();
+        const u32 dim_x = cs_program.dim_x, dim_y = cs_program.dim_y, dim_z = cs_program.dim_z;
+        const vk::Buffer crumb_handle = BB_DIAGNOSTICS && BbRecent::crumb ? crumb_buffer->Handle() : vk::Buffer{};
+        const u32 crumb = BB_DIAGNOSTICS ? BbRecent::next.load(std::memory_order_relaxed) + 1 : 0;
+        BbRecent::Dispatch(cs.pgm_hash, dim_x, dim_y, dim_z);
+        if (FrameCapture::Active()) {
+            FrameCapture::Dispatch(cs.pgm_hash, dim_x, dim_y, dim_z);
+        }
+        scheduler.Record([=](vk::CommandBuffer cmdbuf) {
+            cmdbuf.bindPipeline(vk::PipelineBindPoint::eCompute, handle);
+            cmdbuf.dispatch(dim_x, dim_y, dim_z);
+            if (crumb_handle) {
+                cmdbuf.writeBufferMarkerAMD(vk::PipelineStageFlagBits::eTopOfPipe, crumb_handle, 0, crumb);
+            }
+        });
+        DebugState.IncDispatch();
+    }
+
+    if (matched_taa) {
+        drive_aa->OnTaa(bound_images[0], fg_depth, bound_images[taa_out], bound_images[1],
+                        taa_dc_ok ? &taa_dc_inputs : nullptr);
+        if (skip_game_taa) {
+            dead_taa_output = bound_images[taa_out];
+            dead_taa_hist_color = bound_images[taa_out == 3 ? 4 : 3];
+            dead_taa_hist_depth = bound_images[5];
         }
     }
 
@@ -4967,6 +5036,9 @@ void Rasterizer::MarkPass(const GraphicsPipeline* pipeline, const RenderState& s
 }
 
 void Rasterizer::NoteFrameStart() {
+    dead_taa_output = {};
+    dead_taa_hist_color = {};
+    dead_taa_hist_depth = {};
     if (auto* profiler = GpuProfiler::Get()) {
         profiler->BeginFrame();
     }
