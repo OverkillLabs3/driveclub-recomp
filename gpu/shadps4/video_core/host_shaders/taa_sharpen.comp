@@ -16,7 +16,9 @@ const vec3 max_float = vec3(128.0);
 layout(binding = 0, rgba32f) uniform readonly image2D resolved_img;
 const vec3 max_float = vec3(65024.0, 65024.0, 64512.0);
 #endif
-#ifdef LDR_OUTPUT
+#ifdef HDR11_OUTPUT
+layout(binding = 1, r11f_g11f_b10f) uniform writeonly image2D result_img;
+#elif defined(LDR_OUTPUT)
 layout(binding = 1, rgba8) uniform writeonly image2D result_img;
 #else
 layout(binding = 1, rgba16f) uniform writeonly image2D result_img;
@@ -27,6 +29,9 @@ layout(push_constant) uniform Params {
     float pad;
     vec2 jitter;
 };
+shared vec3 s_raw[12][12];
+shared vec4 s_in[9][9];
+ivec2 g_tile_base;
 #else
 layout(push_constant) uniform Params { float strength; };
 #endif
@@ -36,6 +41,12 @@ layout(push_constant) uniform Params { float strength; };
 #define FSR_RCAS_F 1
 #define FSR_RCAS_DENOISE 1
 float color_scale;
+#ifdef HALF_INPUT
+AF4 FsrRcasLoadF(ASU2 p) {
+    ivec2 lp = clamp(ivec2(p) - g_tile_base, ivec2(0), ivec2(11));
+    return vec4(s_raw[lp.y][lp.x] / color_scale, 1.0);
+}
+#else
 vec3 loadColor(ivec2 p) {
     vec3 c = imageLoad(resolved_img, clamp(p, ivec2(0), imageSize(resolved_img)-1)).rgb;
     if (any(isnan(c)) || any(isinf(c))) {
@@ -44,28 +55,73 @@ vec3 loadColor(ivec2 p) {
     return clamp(c, vec3(0.0), max_float);
 }
 AF4 FsrRcasLoadF(ASU2 p) { return vec4(loadColor(p) / color_scale, 1); }
+#endif
 void FsrRcasInputF(inout AF1 r, inout AF1 g, inout AF1 b) {}
 #include "fsr/ffx_fsr1.h"
 void main() {
     ivec2 p = ivec2(gl_GlobalInvocationID.xy);
-    if (any(greaterThanEqual(p, imageSize(result_img)))) return;
-    vec3 center = loadColor(p);
+    ivec2 out_size_i = imageSize(result_img);
     float amount = clamp(strength, 0.0, 2.0);
 
 #ifdef HALF_INPUT
-    vec3 left   = loadColor(p + ivec2(-1,  0));
-    vec3 right  = loadColor(p + ivec2( 1,  0));
-    vec3 top    = loadColor(p + ivec2( 0, -1));
-    vec3 bottom = loadColor(p + ivec2( 0,  1));
-    vec3 tl     = loadColor(p + ivec2(-1, -1));
-    vec3 tr     = loadColor(p + ivec2( 1, -1));
-    vec3 bl     = loadColor(p + ivec2(-1,  1));
-    vec3 br     = loadColor(p + ivec2( 1,  1));
+    g_tile_base = ivec2(gl_WorkGroupID.xy) * 8 - ivec2(2);
+    ivec2 raw_max = imageSize(resolved_img) - ivec2(1);
+    ivec2 in_size_i = textureSize(input_color_tex, 0);
+    ivec2 in_max_coord = in_size_i - ivec2(1);
+    bool same_res = (in_size_i == out_size_i);
+    uint lid = gl_LocalInvocationID.y * 8u + gl_LocalInvocationID.x;
 
-    vec3 top2    = loadColor(p + ivec2( 0, -2));
-    vec3 bottom2 = loadColor(p + ivec2( 0,  2));
-    vec3 left2   = loadColor(p + ivec2(-2,  0));
-    vec3 right2  = loadColor(p + ivec2( 2,  0));
+    // Cooperatively load the 12x12 tile of DLSS output (8x8 + 2px halo) into LDS.
+    // Cuts RGBA16F global imageLoads from 18/pixel down to 2.25/pixel and sanitizes once.
+    for (uint idx = lid; idx < 144u; idx += 64u) {
+        uint ty = idx / 12u;
+        uint tx = idx - ty * 12u;
+        ivec2 sp = clamp(g_tile_base + ivec2(int(tx), int(ty)), ivec2(0), raw_max);
+        vec3 c = imageLoad(resolved_img, sp).rgb;
+        if (any(isnan(c)) || any(isinf(c))) {
+            c = vec3(0.0);
+        }
+        s_raw[ty][tx] = clamp(c, vec3(0.0), max_float);
+    }
+
+    // In native AA (DLAA), the 2x2 jittered bilinear stencil spans a 9x9 tile per 8x8 group.
+    ivec2 jitter_floor = ivec2(floor(jitter));
+    ivec2 in_tile_base = ivec2(gl_WorkGroupID.xy) * 8 + jitter_floor;
+    if (same_res) {
+        for (uint idx = lid; idx < 81u; idx += 64u) {
+            uint ty = idx / 9u;
+            uint tx = idx - ty * 9u;
+            ivec2 sp = clamp(in_tile_base + ivec2(int(tx), int(ty)), ivec2(0), in_max_coord);
+            vec3 ic = texelFetch(input_color_tex, sp, 0).rgb;
+            if (any(isnan(ic)) || any(isinf(ic))) {
+                ic = vec3(0.0);
+            } else {
+                ic = clamp(ic, vec3(0.0), max_float);
+            }
+            uint obj = uint(texelFetch(gbuffer_tex, sp, 0).a * 255.0 + 0.5) & 63u;
+            s_in[ty][tx] = vec4(ic, float(obj));
+        }
+    }
+    barrier();
+
+    if (any(greaterThanEqual(p, out_size_i))) return;
+
+    int lx = int(gl_LocalInvocationID.x) + 2;
+    int ly = int(gl_LocalInvocationID.y) + 2;
+    vec3 center  = s_raw[ly][lx];
+    vec3 left    = s_raw[ly][lx - 1];
+    vec3 right   = s_raw[ly][lx + 1];
+    vec3 top     = s_raw[ly - 1][lx];
+    vec3 bottom  = s_raw[ly + 1][lx];
+    vec3 tl      = s_raw[ly - 1][lx - 1];
+    vec3 tr      = s_raw[ly - 1][lx + 1];
+    vec3 bl      = s_raw[ly + 1][lx - 1];
+    vec3 br      = s_raw[ly + 1][lx + 1];
+
+    vec3 top2    = s_raw[ly - 2][lx];
+    vec3 bottom2 = s_raw[ly + 2][lx];
+    vec3 left2   = s_raw[ly][lx - 2];
+    vec3 right2  = s_raw[ly][lx + 2];
 
     // Fast 8-neighbor partial sort for isolated point fireflies
     vec3 p0_hi = max(left, right), p0_lo = min(left, right);
@@ -92,34 +148,49 @@ void main() {
     // By querying the G-buffer object ID (0 = road/track/environment, >0 = vehicle), we strictly
     // prevent bright vehicle chassis samples from contaminating the ground-truth ceiling of the
     // road surface and its contact shadow, while preserving HDR highlight headroom on the vehicle.
-    vec2 out_size = vec2(imageSize(result_img));
-    vec2 in_size = vec2(textureSize(input_color_tex, 0));
-    vec2 in_uv = (vec2(p) + 0.5) / out_size;
-    vec2 in_pos = in_uv * in_size - 0.5 + jitter;
-    ivec2 in_max_coord = ivec2(in_size) - 1;
+    vec2 f;
+    uint obj00, obj10, obj01, obj11;
+    vec3 c00, c10, c01, c11;
+    if (same_res) {
+        f = clamp(jitter - vec2(jitter_floor), vec2(0.0), vec2(1.0));
+        int ilx = int(gl_LocalInvocationID.x);
+        int ily = int(gl_LocalInvocationID.y);
+        vec4 s00 = s_in[ily][ilx];
+        vec4 s10 = s_in[ily][ilx + 1];
+        vec4 s01 = s_in[ily + 1][ilx];
+        vec4 s11 = s_in[ily + 1][ilx + 1];
+        c00 = s00.rgb; obj00 = uint(s00.a);
+        c10 = s10.rgb; obj10 = uint(s10.a);
+        c01 = s01.rgb; obj01 = uint(s01.a);
+        c11 = s11.rgb; obj11 = uint(s11.a);
+    } else {
+        vec2 out_size = vec2(out_size_i);
+        vec2 in_size = vec2(in_size_i);
+        vec2 in_uv = (vec2(p) + 0.5) / out_size;
+        vec2 in_pos = in_uv * in_size - 0.5 + jitter;
+        ivec2 b00 = ivec2(floor(in_pos));
+        f = clamp(in_pos - vec2(b00), vec2(0.0), vec2(1.0));
 
-    ivec2 b00 = ivec2(floor(in_pos));
-    vec2 f = clamp(in_pos - vec2(b00), vec2(0.0), vec2(1.0));
+        ivec2 p00 = clamp(b00, ivec2(0), in_max_coord);
+        ivec2 p10 = clamp(b00 + ivec2(1, 0), ivec2(0), in_max_coord);
+        ivec2 p01 = clamp(b00 + ivec2(0, 1), ivec2(0), in_max_coord);
+        ivec2 p11 = clamp(b00 + ivec2(1, 1), ivec2(0), in_max_coord);
 
-    ivec2 p00 = clamp(b00, ivec2(0), in_max_coord);
-    ivec2 p10 = clamp(b00 + ivec2(1, 0), ivec2(0), in_max_coord);
-    ivec2 p01 = clamp(b00 + ivec2(0, 1), ivec2(0), in_max_coord);
-    ivec2 p11 = clamp(b00 + ivec2(1, 1), ivec2(0), in_max_coord);
+        obj00 = uint(texelFetch(gbuffer_tex, p00, 0).a * 255.0 + 0.5) & 63u;
+        obj10 = uint(texelFetch(gbuffer_tex, p10, 0).a * 255.0 + 0.5) & 63u;
+        obj01 = uint(texelFetch(gbuffer_tex, p01, 0).a * 255.0 + 0.5) & 63u;
+        obj11 = uint(texelFetch(gbuffer_tex, p11, 0).a * 255.0 + 0.5) & 63u;
 
-    uint obj00 = uint(texelFetch(gbuffer_tex, p00, 0).a * 255.0 + 0.5) & 63u;
-    uint obj10 = uint(texelFetch(gbuffer_tex, p10, 0).a * 255.0 + 0.5) & 63u;
-    uint obj01 = uint(texelFetch(gbuffer_tex, p01, 0).a * 255.0 + 0.5) & 63u;
-    uint obj11 = uint(texelFetch(gbuffer_tex, p11, 0).a * 255.0 + 0.5) & 63u;
+        c00 = clamp(texelFetch(input_color_tex, p00, 0).rgb, vec3(0.0), max_float);
+        c10 = clamp(texelFetch(input_color_tex, p10, 0).rgb, vec3(0.0), max_float);
+        c01 = clamp(texelFetch(input_color_tex, p01, 0).rgb, vec3(0.0), max_float);
+        c11 = clamp(texelFetch(input_color_tex, p11, 0).rgb, vec3(0.0), max_float);
 
-    vec3 c00 = clamp(texelFetch(input_color_tex, p00, 0).rgb, vec3(0.0), max_float);
-    vec3 c10 = clamp(texelFetch(input_color_tex, p10, 0).rgb, vec3(0.0), max_float);
-    vec3 c01 = clamp(texelFetch(input_color_tex, p01, 0).rgb, vec3(0.0), max_float);
-    vec3 c11 = clamp(texelFetch(input_color_tex, p11, 0).rgb, vec3(0.0), max_float);
-
-    if (any(isnan(c00)) || any(isinf(c00))) c00 = vec3(0.0);
-    if (any(isnan(c10)) || any(isinf(c10))) c10 = vec3(0.0);
-    if (any(isnan(c01)) || any(isinf(c01))) c01 = vec3(0.0);
-    if (any(isnan(c11)) || any(isinf(c11))) c11 = vec3(0.0);
+        if (any(isnan(c00)) || any(isinf(c00))) c00 = vec3(0.0);
+        if (any(isnan(c10)) || any(isinf(c10))) c10 = vec3(0.0);
+        if (any(isnan(c01)) || any(isinf(c01))) c01 = vec3(0.0);
+        if (any(isnan(c11)) || any(isinf(c11))) c11 = vec3(0.0);
+    }
 
     float w00 = (1.0 - f.x) * (1.0 - f.y);
     float w10 = f.x * (1.0 - f.y);
@@ -217,6 +288,8 @@ void main() {
     out_color = clamp(out_color, vec3(0.0), max_float);
     imageStore(result_img, p, vec4(out_color, 1.0));
 #else
+    if (any(greaterThanEqual(p, out_size_i))) return;
+    vec3 center = loadColor(p);
     if (amount <= 1e-4) {
         imageStore(result_img, p, vec4(center, 1.0));
         return;
