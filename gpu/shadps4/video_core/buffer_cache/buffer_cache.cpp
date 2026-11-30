@@ -1303,7 +1303,15 @@ std::pair<const Buffer*, u64> BufferCache::ObtainBuffer(VAddr device_addr, u32 s
         NoteHotUse(device_addr, size);
     }
     // For read-only buffers use device local stream buffer to reduce renderpass breaks.
-    if (!is_written && size <= STREAM_THRESHOLD && !IsRegionGpuModified(device_addr, size)) {
+    // bbport: BB_STREAM_THRESHOLD (bytes, default 0; 16384 is shadPS4's) is the largest read-only range copied into
+    // the stream buffer on every use. Larger ranges (all of them with 0) go through the page-tracked arena and are
+    // uploaded only when the guest wrote them. In DriveClub races about 4,000 such copies a frame (~10 MB) were
+    // made, and 99.8% of their bytes had not changed since the previous copy.
+    static const u64 stream_threshold = [] {
+        const char* env = std::getenv("BB_STREAM_THRESHOLD");
+        return env ? std::min<u64>(std::strtoull(env, nullptr, 10), STREAM_THRESHOLD) : u64{0};
+    }();
+    if (!is_written && size <= stream_threshold && !IsRegionGpuModified(device_addr, size)) {
         if (stats) {
             auto& region = Stats().regions[RegionKey(device_addr)];
             ++region.stream_count;
