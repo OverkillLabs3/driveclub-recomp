@@ -27,6 +27,12 @@ Anti-aliasing (DLAA and FSR)
 The launcher can replace the game's own anti-aliasing with AMD FSR (3.1 on any graphics card, FSR 4 and 4.1 on newer Radeon, GeForce RTX and Intel Arc cards, see the FSR version row) or NVIDIA DLAA (GeForce RTX): a sharper, steadier picture, especially on thin lines and foliage. In the game the overlay shows what is active. F9 switches it off and on (to compare), F10 switches between FSR and DLSS.
 Cars have no motion data of their own yet, so fast cars can leave a faint trail.
 
+Frame generation (experimental)
+-------------------------------
+Choose DLSS (2x) under Graphics > Frame rate > Frame generation on a GeForce
+RTX 40 series or newer. Frame generation starts off and runs in SDR. In a race,
+press F8 to pause or resume interpolation.
+
 Language
 --------
 The launcher has a Language choice (click it to go to the next one). The game has text for 21 languages. Japanese, Korean and Chinese may show missing characters.

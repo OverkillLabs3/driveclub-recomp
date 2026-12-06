@@ -9,7 +9,7 @@ The source code is in this repository and the build is on the [Releases](../../r
 ## Join our Discord community: https://discord.gg/62b8jceumR
 
 ## Planned for the next major release
-- **DLSS/FSR Frame Generation, DLSS up to 4X, FSR up to 2X**
+- **FSR Frame Generation and higher DLSS Frame Generation multipliers**
 - **Public online lobby** (being tested on our Discord first)
 - **Further performance and stability improvements**
 
@@ -132,6 +132,8 @@ The **Field of view** slider on the **Assists and view** page sets the view from
 Tested with a Moza R3, a Fanatec 8 Nm direct drive base with ClubSport Pedals and a Fanatec handbrake plugged into the pedals, and a Logitech Driving Force Shifter. On some PCs Windows takes a long time to list game controllers; the game then starts later and pauses when a controller is plugged in while it runs.
 
 ## Settings
+
+On Windows, **Graphics → Frame rate → Frame generation (experimental)** offers **DLSS (2x)** on GeForce RTX 40 or newer in SDR. It starts off by default. **F8** pauses or resumes interpolation in the game.
 The window that opens when you start `DriveClub.exe` has every setting. Press **Play** to save them; they are kept for later starts.
 
 **Performance preset:** Handheld, Low, Medium, High or Ultra pick the render and output sizes for your PC. Ultra also turns on every Graphics tab feature except neural rendering. You can still change each setting afterwards.
