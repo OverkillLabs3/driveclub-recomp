@@ -131,9 +131,17 @@ The **Field of view** slider on the **Assists and view** page sets the view from
 
 Tested with a Moza R3, a Fanatec 8 Nm direct drive base with ClubSport Pedals and a Fanatec handbrake plugged into the pedals, and a Logitech Driving Force Shifter. On some PCs Windows takes a long time to list game controllers; the game then starts later and pauses when a controller is plugged in while it runs.
 
-## Settings
+## Frame generation on Windows
 
 On Windows, **Graphics → Frame rate → Frame generation (experimental)** offers **DLSS (2x)** on GeForce RTX 40 or newer in SDR. It starts off by default. **F8** pauses or resumes interpolation in the game.
+
+### Optional MFG Unlocker
+
+Place [MFG Unlocker 1.7.3](https://github.com/dashdogy/MFG-Unlocker/releases/tag/v1.7.3) in `runtime/MFGUnlocker.dll` with a compatible NVIDIA `nvngx_dlssg.dll` in `runtime/`. Restart the launcher and select **DLSS MFG (3x)** or **DLSS MFG (4x)**. These modes load the optional module. The tested combination on RTX 4050 used NVIDIA 310.9.16 and driver 621.01.
+
+The experimental RTX 20/30 path requires a [Streamline-enabled build](BUILDING.md#game-runtime). Copy `sl.interposer.dll`, `sl.common.dll`, `sl.dlss_g.dll`, `sl.pcl.dll`, `sl.reflex.dll` and `nvngx_dlssg.dll` from Streamline 2.14.16 to `runtime/streamline/`. Match the game output aspect ratio to the window or fullscreen display. This Vulkan path has been verified on RTX 4050. RTX 20/30 hardware testing is pending.
+
+## Settings
 The window that opens when you start `DriveClub.exe` has every setting. Press **Play** to save them; they are kept for later starts.
 
 **Performance preset:** Handheld, Low, Medium, High or Ultra pick the render and output sizes for your PC. Ultra also turns on every Graphics tab feature except neural rendering. You can still change each setting afterwards.

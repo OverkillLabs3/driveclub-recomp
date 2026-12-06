@@ -32,6 +32,7 @@ Frame generation (experimental)
 Choose DLSS (2x) under Graphics > Frame rate > Frame generation on a GeForce
 RTX 40 series or newer. Frame generation starts off and runs in SDR. In a race,
 press F8 to pause or resume interpolation.
+For optional MFG Unlocker support, see the project README.
 
 Language
 --------

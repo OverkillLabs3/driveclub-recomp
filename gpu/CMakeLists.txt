@@ -3,6 +3,8 @@
 cmake_minimum_required(VERSION 3.24)
 project(bbgpu LANGUAGES C CXX)
 option(BB_DIAGNOSTICS "Build capture, profiling and trace support" OFF)
+set(BB_STREAMLINE_SDK "$ENV{BB_STREAMLINE_SDK}" CACHE PATH
+    "Optional NVIDIA Streamline SDK for MFG Unlocker on RTX 20/30")
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
@@ -281,6 +283,16 @@ if (WIN32)
     target_compile_definitions(bbgpu PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN)
     target_compile_options(bbgpu PRIVATE -include ${CMAKE_CURRENT_SOURCE_DIR}/shim/bb_win_compat.h)
     target_link_libraries(bbgpu PUBLIC Vulkan::Vulkan ws2_32 bcrypt ntdll synchronization winmm)
+    if (BB_STREAMLINE_SDK)
+        if (NOT EXISTS "${BB_STREAMLINE_SDK}/include/sl_dlss_g.h")
+            message(FATAL_ERROR "BB_STREAMLINE_SDK must point to an unpacked NVIDIA Streamline SDK")
+        endif()
+        # The Streamline 2.14.16 PCL header needs its C++20 compatibility path.
+        set_source_files_properties(shadps4/video_core/renderer_vulkan/vk_streamline_fg.cpp
+            PROPERTIES INCLUDE_DIRECTORIES "${BB_STREAMLINE_SDK}/include"
+                       COMPILE_DEFINITIONS BB_STREAMLINE_FG
+                       COMPILE_OPTIONS -std=gnu++20)
+    endif()
 else()
     # The Vulkan loader is the host's; recording it as a dependency keeps libbbgpu loadable
     # when the executable is linked with --as-needed.

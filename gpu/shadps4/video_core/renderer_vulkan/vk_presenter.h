@@ -71,6 +71,7 @@ struct Frame {
     };
     std::array<Generated, FrameGenerator::MaxGenerated> generated{};
     u32 generated_count{};
+    const sl::FrameToken* streamline_frame{};
 };
 
 enum SchedulerType {
