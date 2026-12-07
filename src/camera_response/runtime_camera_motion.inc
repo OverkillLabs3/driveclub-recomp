@@ -25,6 +25,7 @@ static ABI void camera_target_update(void *self,unsigned frame,float dt) {
     if(trace)camera_pose_read((uintptr_t)self+0x150,audit+3,12);
     unsigned tape_kind_before=0;camera_pose_read((uintptr_t)self+8,&tape_kind_before,4);
     camera_target_update_original(self,frame,dt);
+    tele_pose_tap(self);   /* the car's pose for the telemetry (it cannot hook +0xccd600 itself while this does) */
     camera_pose_read((uintptr_t)self+0x28,&binding_after,8);
     if(trace)camera_pose_read((uintptr_t)self+0x140,audit+6,12);
     if(trace)camera_pose_read((uintptr_t)self+0x150,audit+9,12);
