@@ -378,7 +378,7 @@ int hdr_saved = -1, hdr_paper_saved = -1, hdr_peak_saved = -1;
 void NameNativeUpscale();
 int aa_saved = 0;     // "Anti-aliasing" choice, from launcher.ini
 int fgen_saved = 0;   // "Frame generation" choice, from launcher.ini
-constexpr int kSavedFrameGeneration[]{0, 2, 6, 7};
+constexpr int kSavedFrameGeneration[]{0, 1, 2, 6, 7};
 int mirror_saved = 0;  // "Mirror and reflection updates" choice, from launcher.ini
 int aniso_saved = 0;   // "Anisotropic filtering" choice, from launcher.ini
 std::wstring g_name = L"Player";  // in-game player name, from "name=" in launcher.ini
@@ -1427,12 +1427,13 @@ void BuildModel() {
                 {L"Automatic", L"Off", L"2x", L"4x", L"8x", L"16x"}, {"@aniso", "", "", "", "", ""}, 0);
   g_fgen = picker_choices(L"Frame generation (experimental)",
                L"Generates intermediate frames during races in SDR.\n"
+               L"\x2022 FSR 3.1 (2x): any graphics card.\n"
                L"\x2022 DLSS (2x) requires a GeForce RTX 40 series or newer.\n"
                L"\x2022 DLSS MFG modes appear when MFGUnlocker.dll is in the runtime folder.\n"
                L"\x2022 The runtime can fall back to FSR 3.1 if DLSS Frame Generation is unavailable.\n"
                L"Note: it adds a little delay and can smear fast motion.\n"
                L"Tip: best when the game already runs at 45 FPS or more; use the Unlocked frame rate with it.",
-               {L"Off", L"DLSS (2x)"}, {"@fgen", ""}, 0);
+               {L"Off", L"FSR 3.1 (2x)", L"DLSS (2x)"}, {"@fgen", "", ""}, 0);
   if (Exists(g_runtime + L"\\MFGUnlocker.dll")) {
     auto& generation = g_c[g_fgen];
     generation.items.insert(generation.items.end(), {L"DLSS MFG (3x)", L"DLSS MFG (4x)"});
@@ -3828,12 +3829,12 @@ std::wstring StartGame(HANDLE* process = nullptr) {
   }
   if (g_fgen >= 0 && !UserEnv(L"BB_FRAME_GEN")) {
     const int mode = g_c[g_fgen].sel;
-    constexpr const wchar_t* multipliers[]{nullptr, L"2", L"3", L"4"};
-    SetEnvironmentVariableW(L"BB_FRAME_GEN", mode ? L"dlss" : L"off");
+    constexpr const wchar_t* multipliers[]{nullptr, nullptr, L"2", L"3", L"4"};
+    SetEnvironmentVariableW(L"BB_FRAME_GEN", mode == 0 ? L"off" : mode == 1 ? L"fsr3" : L"dlss");
     if (!UserEnv(L"BB_FRAME_GEN_MULTIPLIER"))
       SetEnvironmentVariableW(L"BB_FRAME_GEN_MULTIPLIER", multipliers[mode]);
     if (!UserEnv(L"BB_FRAME_GEN_AUTO")) SetEnvironmentVariableW(L"BB_FRAME_GEN_AUTO", L"0");
-    if (!UserEnv(L"BB_MFG_UNLOCKER")) SetEnvironmentVariableW(L"BB_MFG_UNLOCKER", mode > 1 ? L"1" : nullptr);
+    if (!UserEnv(L"BB_MFG_UNLOCKER")) SetEnvironmentVariableW(L"BB_MFG_UNLOCKER", mode > 2 ? L"1" : nullptr);
   }
 
   // Disable VK_LAYER_AMD_switchable_graphics_1 (from old AMD drivers) which hangs Vulkan init on hybrid laptops
