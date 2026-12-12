@@ -326,6 +326,26 @@ Image::Image(const Vulkan::Instance& instance, Vulkan::Runtime& runtime_,
     supported_samples = image_format_properties.result == vk::Result::eSuccess
                             ? image_format_properties.value.imageFormatProperties.sampleCounts
                             : vk::SampleCountFlagBits::e1;
+    // The speculative storage usage limits the sample counts to storageImageSampleCounts. Drivers
+    // without multisampled storage images (Turnip/Adreno: shaderStorageImageMultisample = false)
+    // then report 1 sample only, the guest's MSAA target is created single-sampled and no longer
+    // matches its multisampled depth buffer and the shaders that read it. Multisampled targets
+    // are not written as storage images by the game, so drop the storage usage for them instead.
+    if (info.num_samples > 1 && (usage_flags & vk::ImageUsageFlagBits::eStorage) &&
+        !(supported_samples & static_cast<vk::SampleCountFlagBits>(info.num_samples))) {
+        format_info.usage = usage_flags & ~vk::ImageUsageFlagBits::eStorage;
+        const auto no_storage =
+            instance.GetPhysicalDevice().getImageFormatProperties2(format_info);
+        if (no_storage.result == vk::Result::eSuccess &&
+            (no_storage.value.imageFormatProperties.sampleCounts &
+             static_cast<vk::SampleCountFlagBits>(info.num_samples))) {
+            usage_flags = format_info.usage;
+            format_features = FormatFeatureFlags(usage_flags);
+            supported_samples = no_storage.value.imageFormatProperties.sampleCounts;
+        } else {
+            format_info.usage = usage_flags;
+        }
+    }
 
     const vk::ImageCreateInfo image_ci = {
         .flags = flags,
