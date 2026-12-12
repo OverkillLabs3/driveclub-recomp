@@ -2040,7 +2040,23 @@ void Translator::SetCarryOut(const GcnInst& inst, const IR::U1& carry) {
 // [src_vgprno, src_vgprno + max_m0]. Same for dst regs we may write back to
 
 IR::F32 Translator::LegacyMul(const IR::F32& a, const IR::F32& b) {
-    // DX9 rules, 0.0 * x = 0.0
+    // DX9 rules: 0.0 * x = 0.0, also for x = Inf or NaN.
+    auto is_finite_nonzero = [](const IR::F32& v) {
+        if (!v.IsImmediate()) {
+            return false;
+        }
+        const float f = v.F32();
+        return f != 0.0f && std::isfinite(f);
+    };
+    if ((a.IsImmediate() && a.F32() == 0.0f) || (b.IsImmediate() && b.F32() == 0.0f)) {
+        return ir.Imm32(0.0f);
+    }
+    // x * x, or finite_nonzero * x, can never hit 0 * Inf or 0 * NaN: IEEE FPMul is bit-exact
+    // and allows downstream FFMA fusion.
+    if ((a.TryInst() && a.TryInst() == b.TryInst()) || is_finite_nonzero(a) ||
+        is_finite_nonzero(b)) {
+        return ir.FPMul(a, b);
+    }
     const IR::F32 zero{ir.Imm32(0.0f)};
     const IR::U1 either_zero{ir.LogicalOr(ir.FPEqual(a, zero), ir.FPEqual(b, zero))};
     return IR::F32{ir.Select(either_zero, zero, ir.FPMul(a, b))};

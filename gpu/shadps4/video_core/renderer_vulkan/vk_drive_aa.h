@@ -76,6 +76,11 @@ public:
         float tan_half_fov_y = 0.0f;
     };
 
+    /// Returns true if OnTaa will completely replace `output` (so the game's TAA dispatch can be skipped
+    /// when it produces no extra masks or buffer writes).
+    [[nodiscard]] bool WillReplaceTaa(VideoCore::ImageId color, VideoCore::ImageId depth,
+                                      VideoCore::ImageId output, bool has_dc_inputs) const;
+
     void OnTaa(VideoCore::ImageId color, VideoCore::ImageId depth, VideoCore::ImageId output,
                VideoCore::ImageId gbuffer = {}, const DcInputs* dc_inputs = nullptr);
 
@@ -164,13 +169,13 @@ private:
     vk::UniqueDescriptorSetLayout sharpen_desc_layout;
     vk::UniquePipelineLayout sharpen_pipeline_layout;
     vk::UniquePipeline sharpen_pipeline;
+    /// Direct R11G11B10F output variant: fuses drive_aa_copy into taa_sharpen for native DLAA.
+    vk::UniquePipeline sharpen_hdr11_pipeline;
     /// Views of the result with the swizzles the game samples it with (Redirect).
     std::array<std::pair<vk::ComponentMapping, vk::UniqueImageView>, 4> swizzled_views{};
     vk::UniqueDescriptorSetLayout copy_desc_layout;
     vk::UniquePipelineLayout copy_pipeline_layout;
     vk::UniquePipeline copy_pipeline;
-    VideoCore::UniqueImage depth_copy_image;
-    vk::UniqueImageView depth_copy_view;
     vk::UniqueDescriptorSetLayout dc_motion_desc_layout;
     vk::UniquePipelineLayout dc_motion_pipeline_layout;
     vk::UniquePipeline dc_motion_pipeline;
