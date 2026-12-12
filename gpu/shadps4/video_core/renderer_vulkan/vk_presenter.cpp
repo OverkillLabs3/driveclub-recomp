@@ -1365,7 +1365,7 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
         const double total_ms = std::chrono::duration<double, std::milli>(
                                     std::chrono::steady_clock::now() - entered)
                                     .count();
-        UpdateFrameGenLimit(frame_gen && !hdr_output, shown,
+        UpdateFrameGenLimit(frame_gen, shown,
                             std::max(0.0, total_ms - slept_ms - source_wait_ms));
     }
     if (reflex_grouped) {

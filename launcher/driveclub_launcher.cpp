@@ -1426,7 +1426,7 @@ void BuildModel() {
                 L"Tip: it costs very little on any graphics card.",
                 {L"Automatic", L"Off", L"2x", L"4x", L"8x", L"16x"}, {"@aniso", "", "", "", "", ""}, 0);
   g_fgen = picker_choices(L"Frame generation (experimental)",
-               L"Generates intermediate frames during races in SDR.\n"
+               L"Generates intermediate frames during races.\n"
                L"\x2022 FSR 3.1 (2x): any graphics card.\n"
                L"\x2022 DLSS (2x) requires a GeForce RTX 40 series or newer.\n"
                L"\x2022 DLSS (3x) and (4x): GeForce RTX 50 series.\n"
