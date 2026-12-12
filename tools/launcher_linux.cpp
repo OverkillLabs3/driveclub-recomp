@@ -131,6 +131,8 @@ struct Settings {
   int preset = 0;          // Custom, Handheld, Low, Medium, High, Ultra, PS4
   int fsr_ver = 0;         // FSR 3.1, FSR 4, FSR (AMD driver)
   int reflex = 0;          // Off, On, On + Boost
+  int fgen = 0;
+  int fgpace = 0;
   int model_lod = 0;       // Highest .. Lowest
   int dynres = 1;          // Off, Automatic, On
   int blur_ref = 0;        // Fast (60 Hz), Slow (30 Hz)
@@ -139,6 +141,8 @@ struct Settings {
   int ps_buttons = 0;      // PS4, PS5
   int online = 0;          // Off, Join a session
   char online_host[64] = "127.0.0.1:8080";
+  char launch_prefix[512] = "";
+  char launch_env[1024] = "";
   int drive_preset = 0;    // Custom, Sim, Assisted, Game defaults
   bool ffb_on = true;      // wheel_ffb in the runtime's input_config/default.ini
   int ffb_model = 0;       // Game, Software, Reworked Physics
@@ -154,6 +158,8 @@ struct Settings {
   bool dlc_unlock = false; // serve the add-on lists without DLC ownership
   bool unlock_all = false; // ... and every car and bike free of driver and club level
   bool autoplay = false;
+  bool triggers = false;
+  bool telemetry = false;
   int btrack = 0, bcar = 5, bmode = 0, btod = 1, bweather = 0, brain = 0, blen = 1;
   std::map<std::string, bool> extras;  // patches not managed by the rows above
   bool dirty = false;
@@ -259,6 +265,8 @@ const char* const kPresetName[7] = {"Custom", "Handheld (720p)", "Low", "Medium"
                                     "Ultra", "PS4 (original)"};
 const char* const kFsrName[3] = {"FSR 3.1", "FSR 4", "FSR (AMD driver)"};
 const char* const kReflexName[3] = {"Off", "On", "On + Boost"};
+const char* const kFgenName[6] = {"Off", "FSR 3.1 (2x)", "DLSS (2x)", "DLSS (3x)", "DLSS (4x)", "DLSS (Auto)"};
+const char* const kFgPaceName[2] = {"Standard", "GPU timing (experimental)"};
 const char* const kLodName[5] = {"Highest", "High", "Default", "Low", "Lowest"};
 const char* const kDynResName[3] = {"Off", "Automatic", "On"};
 const char* const kBlurRefName[2] = {"Fast (60 Hz)", "Slow (30 Hz)"};
@@ -498,6 +506,88 @@ std::string ShellQuote(const std::string& value) {
     else out += c;
   }
   out += "'";
+  return out;
+}
+
+bool SplitShellWords(const std::string& text, std::vector<std::string>& words) {
+  words.clear();
+  std::string word;
+  bool in_word = false;
+  char quote = 0;
+  for (size_t i = 0; i < text.size(); ++i) {
+    const char c = text[i];
+    if (quote == '\'') {
+      if (c == '\'') quote = 0;
+      else word += c;
+    } else if (quote == '"') {
+      if (c == '"') quote = 0;
+      else if (c == '\\' && i + 1 < text.size() && std::strchr("\"\\$`", text[i + 1])) word += text[++i];
+      else word += c;
+    } else if (c == '\'' || c == '"') {
+      quote = c;
+      in_word = true;
+    } else if (c == '\\' && i + 1 < text.size()) {
+      word += text[++i];
+      in_word = true;
+    } else if (std::isspace(static_cast<unsigned char>(c))) {
+      if (in_word) words.push_back(word);
+      word.clear();
+      in_word = false;
+    } else {
+      word += c;
+      in_word = true;
+    }
+  }
+  if (quote) return false;
+  if (in_word) words.push_back(word);
+  return true;
+}
+
+bool IsEnvName(const std::string& name) {
+  if (name.empty() || std::isdigit(static_cast<unsigned char>(name[0]))) return false;
+  return std::all_of(name.begin(), name.end(),
+                     [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; });
+}
+
+std::string FindInPath(const std::string& program) {
+  if (program.find('/') != std::string::npos) return access(program.c_str(), X_OK) == 0 ? program : std::string();
+  const char* path = std::getenv("PATH");
+  std::stringstream dirs(path ? path : "");
+  for (std::string dir; std::getline(dirs, dir, ':');) {
+    const std::string candidate = (dir.empty() ? std::string(".") : dir) + "/" + program;
+    if (access(candidate.c_str(), X_OK) == 0) return candidate;
+  }
+  return {};
+}
+
+struct LaunchOptions {
+  std::vector<std::string> prefix;
+  std::vector<std::pair<std::string, std::string>> env;
+  std::string problem;
+};
+
+LaunchOptions ParseLaunchOptions(const std::string& prefix_text, const std::string& env_text) {
+  LaunchOptions out;
+  if (!SplitShellWords(prefix_text, out.prefix)) {
+    out.prefix.clear();
+    out.problem = "The command prefix has an unclosed quote.";
+  } else if (!out.prefix.empty() && FindInPath(out.prefix.front()).empty()) {
+    out.problem = "\"" + out.prefix.front() + "\" is not in PATH.";
+  }
+  std::vector<std::string> words;
+  if (!SplitShellWords(env_text, words)) {
+    if (out.problem.empty()) out.problem = "The environment variables have an unclosed quote.";
+    return out;
+  }
+  for (const std::string& word : words) {
+    const size_t eq = word.find('=');
+    const std::string name = eq == std::string::npos ? word : word.substr(0, eq);
+    if (eq == std::string::npos || !IsEnvName(name)) {
+      if (out.problem.empty()) out.problem = "\"" + word + "\" is not NAME=value.";
+      continue;
+    }
+    out.env.emplace_back(name, word.substr(eq + 1));
+  }
   return out;
 }
 
@@ -944,6 +1034,8 @@ void LoadSettings() {
   ParseInt(kv, "preset", g.preset);
   ParseInt(kv, "fsr_ver", g.fsr_ver);
   ParseInt(kv, "reflex", g.reflex);
+  ParseInt(kv, "fgen", g.fgen);
+  ParseInt(kv, "fgpace", g.fgpace);
   ParseInt(kv, "model_lod", g.model_lod);
   ParseInt(kv, "dynres", g.dynres);
   ParseInt(kv, "blur_ref", g.blur_ref);
@@ -953,6 +1045,10 @@ void LoadSettings() {
   ParseInt(kv, "online", g.online);
   if (kv.count("online_host"))
     std::snprintf(g.online_host, sizeof g.online_host, "%s", kv.at("online_host").c_str());
+  if (kv.count("launch_prefix"))
+    std::snprintf(g.launch_prefix, sizeof g.launch_prefix, "%s", kv.at("launch_prefix").c_str());
+  if (kv.count("launch_env"))
+    std::snprintf(g.launch_env, sizeof g.launch_env, "%s", kv.at("launch_env").c_str());
   ParseInt(kv, "drive_preset", g.drive_preset);
   ParseBool(kv, "ffb_on", g.ffb_on);
   ParseInt(kv, "ffb_model", g.ffb_model);
@@ -971,6 +1067,8 @@ void LoadSettings() {
   ParseBool(kv, "dlc_unlock", g.dlc_unlock);
   ParseBool(kv, "unlock_all", g.unlock_all);
   ParseBool(kv, "autoplay", g.autoplay);
+  ParseBool(kv, "triggers", g.triggers);
+  ParseBool(kv, "telemetry", g.telemetry);
   ParseInt(kv, "bench_track", g.btrack);
   ParseInt(kv, "bench_car", g.bcar);
   ParseInt(kv, "bench_mode", g.bmode);
@@ -1052,6 +1150,8 @@ void Sanitize() {
   g.preset = std::clamp(g.preset, 0, 6);
   g.fsr_ver = std::clamp(g.fsr_ver, 0, 2);
   g.reflex = std::clamp(g.reflex, 0, 2);
+  g.fgen = std::clamp(g.fgen, 0, 5);
+  g.fgpace = std::clamp(g.fgpace, 0, 1);
   g.model_lod = std::clamp(g.model_lod, -2, 2);
   g.dynres = std::clamp(g.dynres, 0, 2);
   g.blur_ref = std::clamp(g.blur_ref, 0, 1);
@@ -1127,7 +1227,10 @@ std::map<std::string, std::string> EnvironmentForLaunch() {
   set("BB_LOCK_HORIZON", std::to_string(g.lock_horizon));
   set("BB_CAMERA_SHAKE", std::to_string(g.camera_shake));
   set("BB_MIRROR_RATE", g.mirror == 1 ? "0" : "1");
-  set("BB_FRAME_GEN", "off");
+  set("BB_FRAME_GEN", g.fgen == 0 ? "off" : g.fgen == 1 ? "fsr3" : "dlss");
+  if (g.fgen >= 2) set("BB_FRAME_GEN_MULTIPLIER", g.fgen == 2 ? "2" : g.fgen == 3 ? "3" : "4");
+  if (g.fgen == 5) set("BB_FRAME_GEN_AUTO", "1");
+  if (g.fgen > 0 && g.fgpace == 1) set("BB_FG_PACING", "gpu");
   set("BB_AA", g.aa == 0 ? "off" : g.aa == 1 ? "fsr3" : "dlss");
   set("BB_AA_SCALE", g.upscale == 0 ? "native" : g.upscale == 1 ? "quality" : g.upscale == 2 ? "balanced"
                             : g.upscale == 3 ? "performance" : "ultra_performance");
@@ -1163,6 +1266,11 @@ std::map<std::string, std::string> EnvironmentForLaunch() {
   if (g.aa == 1)
     set("BB_UPSCALER", g.fsr_ver == 0 ? "fsr3" : g.fsr_ver == 1 ? "fsr4" : "fsr_amd");
   if (g.reflex > 0) set("BB_REFLEX", g.reflex == 1 ? "on" : "boost");
+  if (g.triggers) {
+    set("BB_ADAPTIVE_TRIGGERS", "1");
+    set("BB_IMPULSE_TRIGGERS", "1");
+  }
+  if (g.telemetry) set("BB_TELEMETRY", "1");
   if (g.blur_ref == 1) set("BB_MOTION_BLUR_REFERENCE", "30");
   if (g.prompts > 0)
     set("BB_BUTTON_PROMPTS", g.prompts == 1 ? "playstation" : g.prompts == 2 ? "xbox" : "keyboard");
@@ -1187,6 +1295,9 @@ std::map<std::string, std::string> EnvironmentForLaunch() {
                         "; wide=" + std::to_string(g.wide) + "; aa=" + kAaName[g.aa] +
                         "; upscale=" + kUpscaleName[g.upscale] + "; hdr=" + (g.hdr ? "on" : "off") + ";";
   set("BB_SETTINGS_SUMMARY", summary);
+
+  if (g.launch_prefix[0] != '\0') set("DRIVECLUB_LAUNCH_PREFIX", g.launch_prefix);
+  for (const auto& [key, value] : ParseLaunchOptions(g.launch_prefix, g.launch_env).env) env[key] = value;
   return env;
 }
 
@@ -1200,7 +1311,14 @@ void ApplyEnvironment(const std::map<std::string, std::string>& env) {
       "BB_WHEEL_ASSIST", "BB_RESTART_COMMAND", "BB_SETTINGS_SUMMARY", "BB_UPSCALER", "BB_REFLEX",
       "BB_MOTION_BLUR_REFERENCE", "BB_BUTTON_PROMPTS", "BB_XBOX_BUTTONS", "BB_PLAYSTATION_BUTTONS",
       "BB_ONLINE", "BB_COOP_SERVER", "BB_NP_LOCAL", "BB_PRESENT_THREAD", "BB_NEURAL",
-      "BB_NR_CONFIG"};
+      "BB_NR_CONFIG", "BB_FRAME_GEN_MULTIPLIER", "BB_FRAME_GEN_AUTO", "BB_FG_PACING", "DRIVECLUB_LAUNCH_PREFIX",
+      "BB_ADAPTIVE_TRIGGERS", "BB_IMPULSE_TRIGGERS", "BB_TELEMETRY"};
+  static std::set<std::string> applied;
+  for (const std::string& name : applied) {
+    if (!env.count(name)) unsetenv(name.c_str());
+  }
+  applied.clear();
+  for (const auto& entry : env) applied.insert(entry.first);
   for (const char* name : names) {
     if (!env.count(name)) unsetenv(name);
   }
@@ -1325,6 +1443,8 @@ bool SaveSettings() {
       << "preset=" << g.preset << "\n"
       << "fsr_ver=" << g.fsr_ver << "\n"
       << "reflex=" << g.reflex << "\n"
+      << "fgen=" << g.fgen << "\n"
+      << "fgpace=" << g.fgpace << "\n"
       << "model_lod=" << g.model_lod << "\n"
       << "dynres=" << g.dynres << "\n"
       << "blur_ref=" << g.blur_ref << "\n"
@@ -1350,7 +1470,11 @@ bool SaveSettings() {
       << "unlock_all=" << (g.unlock_all ? 1 : 0) << "\n"
       << "online=" << g.online << "\n"
       << "online_host=" << g.online_host << "\n"
+      << "launch_prefix=" << g.launch_prefix << "\n"
+      << "launch_env=" << g.launch_env << "\n"
       << "autoplay=" << (g.autoplay ? 1 : 0) << "\n"
+      << "triggers=" << (g.triggers ? 1 : 0) << "\n"
+      << "telemetry=" << (g.telemetry ? 1 : 0) << "\n"
       << "bench_track=" << g.btrack << "\n"
       << "bench_car=" << g.bcar << "\n"
       << "bench_mode=" << g.bmode << "\n"
@@ -1473,7 +1597,7 @@ bool SpawnGame(const std::vector<std::string>& args, const fs::path& cwd, const 
       (void)write(pipefd[1], &code, sizeof code);
       _exit(127);
     }
-    execv(argv[0], argv.data());
+    execvp(argv[0], argv.data());
     const int code = errno;
     (void)write(pipefd[1], &code, sizeof code);
     _exit(127);
@@ -1498,7 +1622,7 @@ pid_t g_bench_pid = -1;
 std::string g_bench_result, g_bench_error;
 
 bool LaunchGame(bool benchmark) {
-  std::vector<std::string> args;
+  std::vector<std::string> args = ParseLaunchOptions(g.launch_prefix, "").prefix;
   args.push_back(g_paths.probe.string());
   args.push_back((g_paths.data / "prep/boot-linked.bin").string());
   args.push_back("--content-profile");
@@ -2592,6 +2716,27 @@ void GamePage() {
   }
   EndCard();
 
+  if (BeginCard("LAUNCH")) {
+    RowLabel("Command prefix",
+             "Programs the game starts through, in order, like the part before %command% in Steam launch "
+             "options, for example gamemoderun prime-run. Quotes work as in a shell.");
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
+    if (ImGui::InputTextWithHint("##launch_prefix", "gamemoderun prime-run", g.launch_prefix,
+                                 sizeof g.launch_prefix)) g.dirty = true;
+    ImGui::Spacing();
+    RowLabel("Environment variables",
+             "NAME=value pairs separated by spaces, added to the game's environment. Quote a value that has "
+             "spaces: NAME=\"a b\".");
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
+    if (ImGui::InputTextWithHint("##launch_env", "__GL_SHADER_DISK_CACHE_SKIP_CLEANUP=1", g.launch_env,
+                                 sizeof g.launch_env)) g.dirty = true;
+    const LaunchOptions launch = ParseLaunchOptions(g.launch_prefix, g.launch_env);
+    ImGui::Spacing();
+    if (!launch.problem.empty()) ImGui::TextColored(kBad, "%s", launch.problem.c_str());
+    else ImGui::TextDisabled("Both apply to Play, Benchmark and the AppImage's --play.");
+  }
+  EndCard();
+
   if (BeginCard("ONLINE")) {
     if (ComboRow("Session", "Off keeps the game offline. Join connects to a community co-op server; hosting "
                             "needs the server program, which the Linux build does not ship.",
@@ -2712,6 +2857,19 @@ void DisplayPage() {
     if (ComboRow("NVIDIA Reflex", "Cuts input latency on GeForce cards. On + Boost keeps the clocks high "
                                  "between frames; it uses more power.",
                  &g.reflex, kReflexName, 3)) g.dirty = true;
+    if (ComboRow("Frame generation (experimental)",
+                 "Adds a generated frame between each two real ones, so motion looks 2 to 4 times as smooth. "
+                 "FSR 3.1 (2x) runs on any graphics card. DLSS (2x) needs a GeForce RTX 40 series or newer, and "
+                 "DLSS (3x) and (4x) an RTX 50 series. DLSS (Auto) picks the multiplier that keeps the display's "
+                 "refresh rate. It adds a little delay and can smear fast motion. It works best when the game "
+                 "already runs at 45 FPS or more, with the Unlocked frame rate.",
+                 &g.fgen, kFgenName, 6)) g.dirty = true;
+    if (g.fgen > 0 &&
+        ComboRow("Frame generation pacing",
+                 "How the generated frames are spaced in time. Standard spaces them from when the game's frame "
+                 "reaches the presenter. GPU timing spaces them from when the graphics card finished the frame, "
+                 "which can feel smoother when the frame rate varies. Ctrl+F8 in the game switches between them.",
+                 &g.fgpace, kFgPaceName, 2)) g.dirty = true;
   }
   EndCard();
 
@@ -2934,6 +3092,22 @@ void DrivingPage() {
     if (g.prompts == 3) {
       ImGui::TextDisabled("Keyboard prompts are for players without a controller; driving still needs a pad or wheel.");
     }
+  }
+  EndCard();
+
+  if (BeginCard("CONTROLLER")) {
+    if (ToggleRow("DualSense and Xbox impulse triggers",
+                  "On a DualSense connected over USB, the haptic actuators play the engine, road and kerbs, tyre "
+                  "scrub, gear changes and the rev limiter, and the triggers push back on gear changes and vibrate "
+                  "when a wheel locks or spins. The haptics need the controller's sound device in the Pro Audio "
+                  "profile with its four channels named FL, FR, RL and RR. On an Xbox One or Series controller, the "
+                  "impulse triggers vibrate on wheel slip, ABS lockup and gear changes.",
+                  &g.triggers)) g.dirty = true;
+    if (ToggleRow("Telemetry output (UDP)",
+                  "Sends the car's data (speed, engine speed, gear, G-forces, tyre slip, load, pedals and steering) "
+                  "as UDP packets in the Forza Motorsport 7 Dash format to 127.0.0.1 port 5300, for SimHub, SimTools "
+                  "and Buttkicker software.",
+                  &g.telemetry)) g.dirty = true;
   }
   EndCard();
 
@@ -3591,6 +3765,7 @@ int Run(int argc, char** argv) {
     ImGui::Render();
     SDL_SetRenderDrawColor(renderer, 16, 18, 22, 255);
     SDL_RenderClear(renderer);
+    SDL_SetRenderScale(renderer, io.DisplayFramebufferScale.x, io.DisplayFramebufferScale.y);
     ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(), renderer);
     SDL_RenderPresent(renderer);
   }

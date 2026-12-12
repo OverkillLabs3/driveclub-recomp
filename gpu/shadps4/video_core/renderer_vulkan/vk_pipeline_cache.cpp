@@ -261,6 +261,7 @@ const Shader::RuntimeInfo& PipelineCache::BuildRuntimeInfo(PipelineSelection& se
         info.sw.vs.tess_emulated_primitive =
             regs.primitive_type == AmdGpu::PrimitiveType::RectList ||
             regs.primitive_type == AmdGpu::PrimitiveType::QuadList;
+        info.sw.vs.rect_replay = RectReplay(sel);
         break;
     case SwStage::TessellationControl: {
         info.sw.tcs.num_input_control_points = regs.ls_hs_config.hs_input_control_points;
@@ -333,15 +334,26 @@ PipelineCache::PipelineCache(const Instance& instance_, Scheduler& scheduler_,
             instance_.IsAmdShaderExplicitVertexParameterSupported(),
         .supports_fragment_shader_barycentric = instance_.IsFragmentShaderBarycentricSupported(),
         .supports_shader_subgroup_clock = instance_.IsShaderSubgroupClockSupported(),
-        .needs_manual_interpolation = instance.IsFragmentShaderBarycentricSupported() &&
-                                      instance.GetDriverID() == vk::DriverId::eNvidiaProprietary,
-        // bbport: older NVIDIA (Pascal) has no barycentrics; BB_INTERP_INT_FIX=0/1 overrides.
+        // Use hardware fixed-function interpolation + integer-interpolation fix on NVIDIA instead
+        // of software PerVertexKHR interpolation (avoids ~32 ALU ops + 3x attribute registers per
+        // vec4). BB_MANUAL_INTERP=1 restores software barycentric interpolation.
+        .needs_manual_interpolation = [&] {
+            const char* env = std::getenv("BB_MANUAL_INTERP");
+            return env && env[0] == '1' && instance.IsFragmentShaderBarycentricSupported() &&
+                   instance.GetDriverID() == vk::DriverId::eNvidiaProprietary;
+        }(),
+        // bbport: BB_INTERP_INT_FIX=0/1 overrides.
         .needs_integer_interpolation_fix = [&] {
             if (const char* env = std::getenv("BB_INTERP_INT_FIX")) {
                 return env[0] == '1';
             }
-            return !instance.IsFragmentShaderBarycentricSupported() &&
-                   instance.GetDriverID() == vk::DriverId::eNvidiaProprietary;
+            const char* manual = std::getenv("BB_MANUAL_INTERP");
+            const bool manual_on = manual && manual[0] == '1' &&
+                                   instance.IsFragmentShaderBarycentricSupported();
+            // MoltenVK takes the no-barycentrics path too (vk_instance.h): the same fix keeps
+            // interpolated integers exact there.
+            return !manual_on && (instance.GetDriverID() == vk::DriverId::eNvidiaProprietary ||
+                                  instance.GetDriverID() == vk::DriverId::eMoltenvk);
         }(),
         // The game shares workgroup memory between the 64 lanes of a wave without barriers, which holds on
         // the console because they run in lockstep. A host compiler is free to reorder those loads and stores
@@ -434,6 +446,18 @@ const GraphicsPipeline* PipelineCache::TryPreparedPipeline(const PreparedDraw& p
     }
     const auto it = graphics_pipelines.find(prepared.key);
     return it != graphics_pipelines.end() ? it->second.get() : nullptr;
+}
+
+bool PipelineCache::RectReplay(const PipelineSelection& selection) const {
+    // bbport: on MoltenVK the tessellation emulation of rect lists runs a compute pre-pass that ends the open
+    // render pass. BB_RECT_REPLAY=0/1 overrides; indirect and indexed draws keep the tessellation path.
+    static const bool wanted = [this] {
+        const char* env = std::getenv("BB_RECT_REPLAY");
+        if (env && *env) return *env != '0';
+        return instance.GetDriverID() == vk::DriverId::eMoltenvk;
+    }();
+    return wanted && selection.regs->primitive_type == AmdGpu::PrimitiveType::RectList &&
+           !selection.draw_indirect_params.is_indirect && !selection.no_rect_replay;
 }
 
 const GraphicsPipeline* PipelineCache::GetGraphicsPipeline(const DrawIndirectParams params,
@@ -533,6 +557,7 @@ bool PipelineCache::RefreshGraphicsKey(PipelineSelection& sel) {
     key.clip_space = regs.clipper_control.clip_space;
     key.provoking_vtx_last = regs.polygon_control.provoking_vtx_last;
     key.prim_type = regs.primitive_type;
+    key.rect_replay = RectReplay(sel) ? 1 : 0;
     key.polygon_mode = regs.polygon_control.PolyMode();
     key.patch_control_points =
         regs.stage_enable.hs_en ? regs.ls_hs_config.hs_input_control_points : 0;

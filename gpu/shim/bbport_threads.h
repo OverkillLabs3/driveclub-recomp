@@ -240,8 +240,9 @@ inline void ReserveCoreForCurrentThread(CoreOwner owner) {
         if (free_cores.empty()) {
             return skip("which cores are fast is unknown");
         }
-        if (logical < 6 || cores.size() < 4) {
-            return skip("fewer than 6 logical CPUs or 4 cores");
+        const bool force_reserve = (env && env[0] == '1');
+        if (logical < 6 || (!force_reserve && cores.size() <= 4) || cores.size() < 4) {
+            return skip("4 or fewer physical cores (avoids starving guest threads; BB_CORE_RESERVE=1 overrides)");
         }
         if (process != system) {
             return skip("the process may only run on some CPUs");
@@ -318,6 +319,34 @@ inline void TuneProcess() {
         return true;
     }();
     (void)done;
+}
+#elif defined(__APPLE__)
+
+/// Hardware threads available to the process (macOS has no affinity masks).
+inline unsigned Available() {
+    return std::max(1u, std::thread::hardware_concurrency());
+}
+
+/// macOS schedules by quality of service: the GPU threads ask for the performance cores.
+inline void MakeImportant() {
+    pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+}
+enum CoreOwner : unsigned {
+    kGpuCommandThread = 1,
+    kDrawThread = 2,
+    kRecorderThread = 4,
+};
+inline unsigned CoreOwners() {
+    return 0;
+}
+inline void ReserveCoreForCurrentThread(CoreOwner) {
+    pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+}
+inline void TuneProcess() {}
+
+/// The calling thread runs on the efficiency cores when the performance cores are busy.
+inline void MakeBackground() {
+    pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0);
 }
 #else
 

@@ -31,6 +31,7 @@
 #include "imgui_impl_vulkan.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_scheduler.h"
+#include "video_core/renderer_vulkan/vk_streamline_fg.h"
 
 // DejaVu Sans (Cyrillic), embedded (third_party/fonts, Bitstream Vera license).
 #ifdef _WIN32
@@ -41,6 +42,18 @@ asm(".section .rdata,\"dr\"\n"
     ".incbin \"" BB_FONT_PATH "\"\n"
     ".global bb_font_ttf_end\n"
     "bb_font_ttf_end:\n"
+    ".text\n");
+#elif defined(__APPLE__)
+// Mach-O: C symbols carry a leading underscore; read-only data is __TEXT,__const.
+asm(".section __TEXT,__const\n"
+    ".balign 16\n"
+    ".private_extern _bb_font_ttf\n"
+    ".globl _bb_font_ttf\n"
+    "_bb_font_ttf:\n"
+    ".incbin \"" BB_FONT_PATH "\"\n"
+    ".private_extern _bb_font_ttf_end\n"
+    ".globl _bb_font_ttf_end\n"
+    "_bb_font_ttf_end:\n"
     ".text\n");
 #else
 asm(".section .rodata\n"
@@ -61,15 +74,23 @@ extern "C" const unsigned char bb_font_ttf_end[];
 #ifdef _WIN32
 #define BB_EXIT_FONT_SECTION ".section .rdata,\"dr\"\n"
 #define BB_EXIT_FONT_END ".text\n"
+#elif defined(__APPLE__)
+#define BB_EXIT_FONT_SECTION ".section __TEXT,__const\n"
+#define BB_EXIT_FONT_END ".text\n"
 #else
 #define BB_EXIT_FONT_SECTION ".section .rodata\n"
 #define BB_EXIT_FONT_END ".previous\n"
 #endif
+#ifdef __APPLE__
+#define BB_SYM(name) "_" #name
+#else
+#define BB_SYM(name) #name
+#endif
 asm(BB_EXIT_FONT_SECTION
-    ".balign 16\n.global bb_exit_body\nbb_exit_body:\n.incbin \"" BB_EXIT_BODY_FONT_PATH "\"\n"
-    ".global bb_exit_body_end\nbb_exit_body_end:\n"
-    ".balign 16\n.global bb_exit_heading\nbb_exit_heading:\n.incbin \"" BB_EXIT_HEADING_FONT_PATH "\"\n"
-    ".global bb_exit_heading_end\nbb_exit_heading_end:\n" BB_EXIT_FONT_END);
+    ".balign 16\n.globl " BB_SYM(bb_exit_body) "\n" BB_SYM(bb_exit_body) ":\n.incbin \"" BB_EXIT_BODY_FONT_PATH "\"\n"
+    ".globl " BB_SYM(bb_exit_body_end) "\n" BB_SYM(bb_exit_body_end) ":\n"
+    ".balign 16\n.globl " BB_SYM(bb_exit_heading) "\n" BB_SYM(bb_exit_heading) ":\n.incbin \"" BB_EXIT_HEADING_FONT_PATH "\"\n"
+    ".globl " BB_SYM(bb_exit_heading_end) "\n" BB_SYM(bb_exit_heading_end) ":\n" BB_EXIT_FONT_END);
 extern "C" const unsigned char bb_exit_body[],bb_exit_body_end[],bb_exit_heading[],bb_exit_heading_end[];
 
 
@@ -664,6 +685,7 @@ void FpsCounter() {
     {
         auto& s = BbSettings::Get();
         const auto text_now = std::chrono::steady_clock::now();
+        const bool streamline = Vulkan::StreamlineFg::MaxGenerated() != 0;
         const bool expanded = SceneDebug::Enabled() && SceneDebug::expanded.load();
         static float text_frame_ms = 0, text_game_fps = 0;
         static FrameTimingStats::Lows lows;
@@ -673,7 +695,8 @@ void FpsCounter() {
             expanded != last_expanded) {
             last_text_update = text_now;
             last_expanded = expanded;
-            text_frame_ms = frame_ms_avg;
+            text_frame_ms = streamline ? frame_ms_avg / (1 + s.frame_gen_now.load())
+                                       : frame_ms_avg;
             text_game_fps = s.game_fps.load();
             if (expanded) lows = SceneDebug::frame_stats.Get(text_now);
         }
@@ -726,10 +749,19 @@ void FpsCounter() {
         if (s.frame_gen != BbSettings::FrameGenOff) {
             if (s.frame_gen_paused) {
                 ImGui::Text("Frame generation: paused  (F8 on)");
+            } else if (streamline) {
+                const int generated = s.frame_gen_now.load();
+                if (generated > 0) {
+                    ImGui::Text("Frame generation: DLSS MFG %dx  (F8 pause)", generated + 1);
+                } else {
+                    ImGui::TextUnformatted("Frame generation: DLSS MFG waiting  (F8 pause)");
+                }
             } else {
                 ImGui::Text("Frame generation: %s %dx  (F8 pause, Ctrl+F8 pacing: %s)",
                             s.frame_gen == BbSettings::FrameGenDlss ? "DLSS" : "FSR 3.1",
-                            s.frame_gen == BbSettings::FrameGenDlss ? s.frame_gen_multiplier.load() : 2,
+                            s.frame_gen == BbSettings::FrameGenDlss
+                                ? std::min(s.frame_gen_multiplier.load(), s.dlssg_max_multiplier.load())
+                                : 2,
                             s.fg_pacing_gpu ? "GPU timing" : "standard");
             }
         }

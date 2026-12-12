@@ -13,6 +13,8 @@
 #define VK_USE_PLATFORM_XLIB_KHR
 #endif
 
+#include <cstdlib>
+#include <string_view>
 #include <vector>
 #include <fmt/ranges.h>
 
@@ -24,12 +26,28 @@
 #include "video_core/renderer_vulkan/vk_platform.h"
 #include "video_core/renderer_vulkan/vk_dlss.h"
 #include "video_core/renderer_vulkan/vk_neural_rendering.h"
+#include "video_core/renderer_vulkan/vk_streamline_fg.h"
 
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
 #endif
 
 namespace Vulkan {
+
+bool RestoreNativeVulkanLoader(vk::Instance instance) {
+    const auto native = StreamlineFg::StopInterposer();
+    if (!native) {
+        return false;
+    }
+    // The instance dispatcher must be initialized where the platform's WSI
+    // functions are declared, just as in CreateInstance.
+    VULKAN_HPP_DEFAULT_DISPATCHER.init(native);
+    if (instance) {
+        VULKAN_HPP_DEFAULT_DISPATCHER.init(instance);
+    }
+    std::printf("DLSS MFG: retrying Vulkan setup through the system loader\n");
+    return true;
+}
 
 static const char* const VALIDATION_LAYER_NAME = "VK_LAYER_KHRONOS_validation";
 static const char* const CRASH_DIAGNOSTIC_LAYER_NAME = "VK_LAYER_LUNARG_crash_diagnostic";
@@ -259,6 +277,22 @@ std::vector<const char*> GetInstanceLayers(bool enable_validation, bool enable_c
 vk::UniqueInstance CreateInstance(Frontend::WindowSystemType window_type, bool enable_validation,
                                   bool enable_crash_diagnostic) {
     LOG_INFO(Render_Vulkan, "Creating vulkan instance");
+#if defined(__APPLE__)
+    // bbport: MoltenVK encodes Vulkan commands into Metal as they are recorded (on the renderer's recording thread)
+    // and submits on its own queue thread, instead of encoding everything inside vkQueueSubmit on the draw thread.
+    // Under Rosetta that encoding was the frame's bottleneck. MoltenVK reads these when the instance is created;
+    // values set by the user win. BB_MVK_ENCODING=submit keeps MoltenVK's defaults.
+    if (const char* mode = std::getenv("BB_MVK_ENCODING"); !(mode && std::string_view{mode} == "submit")) {
+        setenv("MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS", "0", 0);
+        setenv("MVK_CONFIG_PREFILL_METAL_COMMAND_BUFFERS", "2", 0);
+    }
+    // bbport: descriptors bound directly to the encoders instead of through Metal argument buffers: under Rosetta
+    // the argument-buffer path cost the recording thread more per push (race 56.6 -> 62 fps). BB_MVK_ARGUMENT_BUFFERS=1
+    // goes back (shaders over Metal's per-stage limits of 31 buffers, 128 textures and 16 samplers would need it).
+    if (const char* ab = std::getenv("BB_MVK_ARGUMENT_BUFFERS"); !(ab && ab[0] == '1')) {
+        setenv("MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS", "0", 0);
+    }
+#endif
 
 #if defined(__APPLE__)
     // Initialize the environment with the path to the included ICD, so that the loader will
@@ -273,8 +307,10 @@ vk::UniqueInstance CreateInstance(Frontend::WindowSystemType window_type, bool e
 #endif
 
     static vk::detail::DynamicLoader dl;
-    VULKAN_HPP_DEFAULT_DISPATCHER.init(
-        dl.getProcAddress<PFN_vkGetInstanceProcAddr>("vkGetInstanceProcAddr"));
+    const auto native = dl.getProcAddress<PFN_vkGetInstanceProcAddr>("vkGetInstanceProcAddr");
+    VULKAN_HPP_DEFAULT_DISPATCHER.init(window_type == Frontend::WindowSystemType::Headless
+                                         ? native
+                                         : StreamlineFg::Initialize(native));
 
     const auto [available_version_result, available_version] =
         VULKAN_HPP_DEFAULT_DISPATCHER.vkEnumerateInstanceVersion
@@ -435,6 +471,11 @@ vk::UniqueInstance CreateInstance(Frontend::WindowSystemType window_type, bool e
     };
 
     auto [instance_result, instance] = vk::createInstanceUnique(instance_ci_chain.get());
+    if (instance_result != vk::Result::eSuccess && RestoreNativeVulkanLoader()) {
+        auto fallback = vk::createInstanceUnique(instance_ci_chain.get());
+        instance_result = fallback.result;
+        instance = std::move(fallback.value);
+    }
     ASSERT_MSG(instance_result == vk::Result::eSuccess, "Failed to create instance: {}",
                vk::to_string(instance_result));
 

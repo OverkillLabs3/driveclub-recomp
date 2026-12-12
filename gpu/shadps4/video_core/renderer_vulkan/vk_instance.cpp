@@ -19,6 +19,7 @@
 #include "video_core/renderer_vulkan/vk_reflex.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_platform.h"
+#include "video_core/renderer_vulkan/vk_streamline_fg.h"
 
 #include <vk_mem_alloc.h>
 
@@ -228,6 +229,7 @@ Instance::~Instance() {
     // an idempotent no-op before the unique Vulkan device below is destroyed.
     if (Dlss* dlss = Dlss::Get()) dlss->Shutdown();
     Reflex::Shutdown();
+    StreamlineFg::Shutdown();
     ImGui::Core::Shutdown(GetDevice());
     vmaDestroyAllocator(allocator);
 }
@@ -268,11 +270,13 @@ bool Instance::CreateDevice() {
     const vk::StructureChain properties_chain = physical_device.getProperties2<
         vk::PhysicalDeviceProperties2, vk::PhysicalDeviceVulkan11Properties,
         vk::PhysicalDeviceVulkan12Properties, vk::PhysicalDeviceVulkan13Properties,
-        vk::PhysicalDevicePushDescriptorPropertiesKHR>();
+        vk::PhysicalDevicePushDescriptorPropertiesKHR,
+        vk::PhysicalDeviceSampleLocationsPropertiesEXT>();
     vk11_props = properties_chain.get<vk::PhysicalDeviceVulkan11Properties>();
     vk12_props = properties_chain.get<vk::PhysicalDeviceVulkan12Properties>();
     vk13_props = properties_chain.get<vk::PhysicalDeviceVulkan13Properties>();
     push_descriptor_props = properties_chain.get<vk::PhysicalDevicePushDescriptorPropertiesKHR>();
+    sample_locations_props = properties_chain.get<vk::PhysicalDeviceSampleLocationsPropertiesEXT>();
     LOG_INFO(Render_Vulkan, "Physical device subgroup size {}", vk11_props.subgroupSize);
 
     if (available_extensions.empty()) {
@@ -308,14 +312,32 @@ bool Instance::CreateDevice() {
                "Required Vulkan extension unavailable: {}", VK_EXT_ROBUSTNESS_2_EXTENSION_NAME);
 
     const auto robustness2_features = feature_chain.get<vk::PhysicalDeviceRobustness2FeaturesEXT>();
-    ASSERT_MSG(robustness2_features.robustBufferAccess2,
-               "Required Vulkan feature unavailable: robustBufferAccess2");
     ASSERT_MSG(robustness2_features.robustImageAccess2,
                "Required Vulkan feature unavailable: robustImageAccess2");
-    ASSERT_MSG(robustness2_features.nullDescriptor,
-               "Required Vulkan feature unavailable: nullDescriptor");
+    // Optional: MoltenVK has neither. Without nullDescriptor the rasterizer binds placeholder
+    // resources where a descriptor would be null (vk_null_resources.h); without
+    // robustBufferAccess2, out-of-bounds buffer reads fall back to robustBufferAccess.
+    robust_buffer_access2 = robustness2_features.robustBufferAccess2;
+    null_descriptor = robustness2_features.nullDescriptor;
+    if (!robust_buffer_access2) {
+        LOG_WARNING(Render_Vulkan, "Vulkan feature robustBufferAccess2 unavailable");
+    }
+    if (!null_descriptor) {
+        LOG_WARNING(Render_Vulkan,
+                    "Vulkan feature nullDescriptor unavailable: binding placeholder resources");
+    }
 
     // Optional
+    // bbport: no sparse buffers (MoltenVK): the buffer arenas import a host shadow of guest memory.
+    {
+        const auto base_features = physical_device.getFeatures();
+        if (!base_features.sparseBinding || !base_features.sparseResidencyBuffer) {
+            ASSERT_MSG(add_extension(VK_EXT_EXTERNAL_MEMORY_HOST_EXTENSION_NAME),
+                       "No sparse buffers and no {}: the buffer cache cannot place its arenas",
+                       VK_EXT_EXTERNAL_MEMORY_HOST_EXTENSION_NAME);
+            VideoCore::host_shadow_arenas = true;
+        }
+    }
     maintenance_5 = add_extension(VK_KHR_MAINTENANCE_5_EXTENSION_NAME);
     maintenance_8 = add_extension(VK_KHR_MAINTENANCE_8_EXTENSION_NAME);
     attachment_feedback_loop = add_extension(VK_EXT_ATTACHMENT_FEEDBACK_LOOP_LAYOUT_EXTENSION_NAME);
@@ -388,6 +410,17 @@ bool Instance::CreateDevice() {
     amd_shader_trinary_minmax = add_extension(VK_AMD_SHADER_TRINARY_MINMAX_EXTENSION_NAME);
     nv_framebuffer_mixed_samples = add_extension(VK_NV_FRAMEBUFFER_MIXED_SAMPLES_EXTENSION_NAME);
     amd_mixed_attachment_samples = add_extension(VK_AMD_MIXED_ATTACHMENT_SAMPLES_EXTENSION_NAME);
+    {
+        const char* sl_env = std::getenv("BB_SAMPLE_LOCATIONS");
+        const bool want_sl = !(sl_env && sl_env[0] == '0');
+        sample_locations = want_sl && add_extension(VK_EXT_SAMPLE_LOCATIONS_EXTENSION_NAME);
+        if (sample_locations) {
+            std::printf("GPU: VK_EXT_sample_locations enabled (sampleCounts=%#x, maxGrid=%ux%u)\n",
+                        unsigned(VkSampleCountFlags(sample_locations_props.sampleLocationSampleCounts)),
+                        sample_locations_props.maxSampleLocationGridSize.width,
+                        sample_locations_props.maxSampleLocationGridSize.height);
+        }
+    }
     shader_atomic_float = add_extension(VK_EXT_SHADER_ATOMIC_FLOAT_EXTENSION_NAME);
     shader_atomic_float2 = add_extension(VK_EXT_SHADER_ATOMIC_FLOAT_2_EXTENSION_NAME);
     if (shader_atomic_float2) {
@@ -652,9 +685,9 @@ bool Instance::CreateDevice() {
             .depthClipEnable = true,
         },
         vk::PhysicalDeviceRobustness2FeaturesEXT{
-            .robustBufferAccess2 = true,
+            .robustBufferAccess2 = robust_buffer_access2,
             .robustImageAccess2 = true,
-            .nullDescriptor = true,
+            .nullDescriptor = null_descriptor,
         },
         vk::PhysicalDeviceFaultFeaturesEXT{
             .deviceFault = device_fault,
@@ -797,6 +830,11 @@ bool Instance::CreateDevice() {
     }
 
     auto [device_result, dev] = physical_device.createDeviceUnique(device_chain.get());
+    if (device_result != vk::Result::eSuccess && RestoreNativeVulkanLoader(*instance)) {
+        auto fallback = physical_device.createDeviceUnique(device_chain.get());
+        device_result = fallback.result;
+        dev = std::move(fallback.value);
+    }
     if (device_result != vk::Result::eSuccess) {
         LOG_CRITICAL(Render_Vulkan, "Failed to create device: {}", vk::to_string(device_result));
         NeuralRendering::DisableDevice();
@@ -805,6 +843,7 @@ bool Instance::CreateDevice() {
     device = std::move(dev);
 
     VULKAN_HPP_DEFAULT_DISPATCHER.init(*device);
+    StreamlineFg::InitializeDevice(physical_device);
     if (Dlss* dlss = Dlss::Get()) {
         dlss->Initialize(*instance, physical_device, *device);
     }

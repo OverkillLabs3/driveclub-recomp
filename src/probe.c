@@ -12,6 +12,7 @@
 #include "../gpu/shim/bbport_diagnostics.h"
 #include "guest_cpu.h"
 #include "gpu/bbgpu.h"
+#include "../gpu/shim/bbport_ivy_isa.h"
 #if !defined(__GNUC__) || (!defined(__x86_64__) && defined(_WIN32))
 #error This prototype requires GCC or Clang, on x86-64 for MinGW.
 #endif
@@ -19,14 +20,18 @@
 #include <windows.h>
 #else
 #include <sys/mman.h>
+#ifndef __APPLE__
 #include <malloc.h>
+#endif
 #include <unistd.h>
 #include <signal.h>
 #include <ucontext.h>
 #include <fcntl.h>
 #include <dlfcn.h>
 #include <execinfo.h>
+#ifndef __APPLE__
 #include <sys/syscall.h>
+#endif
 #include <sys/uio.h>
 #endif
 
@@ -251,7 +256,7 @@ static ABI __attribute__((noreturn)) void unresolved(uint32_t id, uintptr_t argu
     printf("Caller return offset: 0x%" PRIxPTR "; first argument: 0x%" PRIxPTR "\n", caller, argument);
     for (uint64_t m=0;m<module_count;++m)
         if (caller>=modules[m].base && caller-modules[m].base<modules[m].size)
-            printf("Caller in linked module %" PRIu64 " (%s): +0x%" PRIxPTR "\n",m,m==0 ? "libc.prx" : "system module",caller-modules[m].base);
+            printf("Caller in linked module %" PRIu64 " (%s): +0x%" PRIxPTR "\n",m,m==0 ? "libc.prx" : "system module",(uintptr_t)(caller-modules[m].base));
     runtime_report();
     puts(entered_game ? "Original guest entry instructions executed; game initialization is incomplete." :
                         "Native libc initialization is incomplete; game entry has not run.");
@@ -261,7 +266,12 @@ static ABI __attribute__((noreturn)) void unresolved(uint32_t id, uintptr_t argu
 #if !defined(_WIN32) && defined(GUEST_CPU_NATIVE)
 /* enter_on_stack(entry, arg0, arg1, stack_top): call entry(arg0,arg1) on a new stack. */
 void enter_on_stack(void *entry, void *arg0, void *arg1, void *top);
-__asm__(".text\n.globl enter_on_stack\nenter_on_stack:\n"
+#ifdef __APPLE__
+#define ENTER_ON_STACK_SYM "_enter_on_stack" /* Mach-O: C symbols carry a leading underscore */
+#else
+#define ENTER_ON_STACK_SYM "enter_on_stack"
+#endif
+__asm__(".text\n.globl " ENTER_ON_STACK_SYM "\n" ENTER_ON_STACK_SYM ":\n"
         " push %rbp\n mov %rsp,%rbp\n and $-16,%rcx\n mov %rcx,%rsp\n"
         " mov %rdi,%rax\n mov %rsi,%rdi\n mov %rdx,%rsi\n call *%rax\n"
         " mov %rbp,%rsp\n pop %rbp\n ret\n");
@@ -355,6 +365,7 @@ static DWORD WINAPI crash_dump_worker(LPVOID unused) {
 }
 
 static void note_exit(void) {
+    bbgpu_ivy_report();
     runtime_ffb_release("the game quit");
     puts("Runtime: the process ended normally");
     fflush(NULL);
@@ -493,6 +504,7 @@ static LONG fatal_exception(EXCEPTION_POINTERS *info) {
             fputc(10,stderr);
         }
     }
+    bbgpu_ivy_report();
     write_crash_dump(info);
     runtime_ffb_release("a crash");
     fputs("Runtime: the process was ended after the fault above",stderr);
@@ -555,6 +567,8 @@ static LONG CALLBACK vectored_fault(EXCEPTION_POINTERS *info) {
                 return EXCEPTION_CONTINUE_EXECUTION;
             }
         }
+        /* Pre-Haswell (Ivy Bridge) fallback: MOVBE, VEX BMI1, and UD2-trapped 4-byte LZCNT/TZCNT. */
+        if (bbgpu_ivy_handle_ud(info)) return EXCEPTION_CONTINUE_EXECUTION;
     }
     if (code==EXCEPTION_ACCESS_VIOLATION || code==EXCEPTION_ILLEGAL_INSTRUCTION || code==EXCEPTION_PRIV_INSTRUCTION ||
         code==EXCEPTION_STACK_OVERFLOW || code==EXCEPTION_INT_DIVIDE_BY_ZERO || code==EXCEPTION_DATATYPE_MISALIGNMENT) {
@@ -563,6 +577,7 @@ static LONG CALLBACK vectored_fault(EXCEPTION_POINTERS *info) {
         uintptr_t rip=(uintptr_t)info->ContextRecord->Rip;
         HMODULE self=GetModuleHandleA(NULL), module=NULL;
         int ours=(image && rip-(uintptr_t)image<0x20000000) ||
+                 bbgpu_ivy_in_trampoline(rip) ||
                  (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,(LPCSTR)rip,&module) && module==self) ||
                  !module;
         if (ours) return fatal_exception(info);
@@ -572,8 +587,11 @@ static LONG CALLBACK vectored_fault(EXCEPTION_POINTERS *info) {
     return EXCEPTION_CONTINUE_SEARCH;
 }
 static LONG WINAPI unhandled_fault(EXCEPTION_POINTERS *info) { return fatal_exception(info); }
+#endif
+#if defined(_WIN32) || defined(__APPLE__)
 /* Guest code reads its TCB with `mov <reg>, gs:[0]` (link_*.py rewrote fs:[0]); on Windows
- * the displacement becomes the TEB TLS slot that holds the guest TCB (runtime_thread.c). */
+ * the displacement becomes the TEB TLS slot that holds the guest TCB, on macOS the pthread
+ * TSD slot (runtime_thread.c). */
 uint32_t runtime_thread_tcb_offset(void);
 static uint64_t patch_tcb_loads(const Segment *segments, uint64_t count) {
     /* gs:[0] load into any 64-bit register: 65, REX.W (48; 4c for r8-r15), 8b, ModRM with a SIB
@@ -597,7 +615,12 @@ static uint64_t patch_tcb_loads(const Segment *segments, uint64_t count) {
 static void fault(int sig, siginfo_t *info, void *context) {
     /* The guest CPU's own faults (FEXCore's JIT), then GPU page tracking (write-protected guest pages). */
     if (guest_cpu_handle_fault(sig, info, context)) return;
+#ifdef __APPLE__
+    /* Darwin raises SIGBUS for a write to a protected page that is mapped (KERN_PROTECTION_FAILURE). */
+    if (gpu_enabled && (sig == SIGSEGV || sig == SIGBUS) && bbgpu_handle_fault(context, info->si_addr)) return;
+#else
     if (gpu_enabled && sig == SIGSEGV && bbgpu_handle_fault(context, info->si_addr)) return;
+#endif
     /* A speculative guest memory read (runtime_memory.c) failed: resume its recovery point. */
     if ((sig == SIGSEGV || sig == SIGBUS) && runtime_fault_recover) {
         sigjmp_buf *recover = runtime_fault_recover;
@@ -682,6 +705,9 @@ static void watchdog(int sig, siginfo_t *info, void *context) {
     const char head[]="STOP: watchdog timeout; thread stacks:\n";
     { ssize_t written_=write(2,head,sizeof(head)-1); (void)written_; }
     dump_frames(context);
+#ifdef __APPLE__
+    bb_mac_signal_other_threads(SIGUSR2);
+#else
     int dir=open("/proc/self/task",O_RDONLY|O_DIRECTORY);
     char buffer[4096];
     long n;
@@ -693,6 +719,7 @@ static void watchdog(int sig, siginfo_t *info, void *context) {
             if (tid>0 && tid!=self) { syscall(SYS_tgkill,getpid(),tid,SIGUSR2); usleep(20000); }
             at+=d->reclen;
         }
+#endif
     usleep(100000);
     _exit(128 + sig);
 }
@@ -780,6 +807,41 @@ static void patch_shared_alloc(unsigned char *image, uint64_t size) {
     protect(thunks, page_size, 5);
     printf("BB_SHARED_LOG/PAD: %d SystemShared allocator sites patched (log %d, pad %d)\n", patched, log, padding);
 }
+/* The PNG export reads a GPU texture through the game's CPU surface converter. */
+static uintptr_t badge_convert_target;
+static ABI int badge_convert_surface(void *layout, void *pixels, const void *texture) {
+    const int written = bbgpu_sync_badge_texture((uintptr_t)texture);
+    const char *trace = getenv("BB_BADGE_PIXELS");
+    if (trace && trace[0]=='1')
+        fprintf(stderr,"BADGE_CONVERT source=%p output=%p synchronized=%d\n",texture,pixels,written);
+    const uint64_t args[] = {(uintptr_t)layout, (uintptr_t)pixels, (uintptr_t)texture};
+    return (int)guest_cpu_call(badge_convert_target, 3, args);
+}
+static void patch_badge_readback(unsigned char *image, uint64_t size) {
+    const char *enabled=getenv("BB_BADGE_READBACK");
+    if (enabled && enabled[0]=='0') return;
+    const uint64_t site_offset=0x791f05, target_offset=0xb4a190;
+    static const unsigned char signature[]={
+        0x4c,0x89,0xff,0x4c,0x89,0xee,0x48,0x89,0xda,
+        0xe8,0x86,0x82,0x3b,0x00,0x85,0xc0
+    };
+    if (size<=target_offset || memcmp(image+site_offset-9,signature,sizeof signature)) return;
+    unsigned char *site=image+site_offset, *thunk=allocate_code(page_size);
+    const int64_t to=(int64_t)((uintptr_t)thunk-((uintptr_t)site+5));
+    if (to!=(int32_t)to) {
+        protect(thunk,page_size,5);
+        return;
+    }
+    badge_convert_target=(uintptr_t)image+target_offset;
+    const uintptr_t hook=host_entry((uintptr_t)badge_convert_surface);
+    thunk[0]=0x48; thunk[1]=0xb8; memcpy(thunk+2,&hook,8);
+    thunk[10]=0xff; thunk[11]=0xe0;
+    protect(thunk,page_size,5);
+    const int32_t rel=(int32_t)to;
+    memcpy(site+1,&rel,4);
+    puts("Club Badge: synchronize the source texture before CPU surface conversion");
+}
+
 /* BB_EXPOSURE_STALE=1 (opt-in; gpu/shadps4/video_core/page_manager.cpp): the auto-exposure's two histogram copies
  * (eboot 0x702ad2 and 0x702afc: mov edx, 0x400; call memcpy 0x123e3b0) and its value read (0x702b0d: xor ecx, ecx;
  * call getter 0x758980) call host hooks through near thunks (movabs rax, hook; jmp rax): same arguments, and they
@@ -852,6 +914,29 @@ static int patch_exposure_exact(unsigned char *image, uint64_t size) {
     printf("BB_EXPOSURE_EXACT: 3 of 3 exposure getter calls patched\n");
     return 1;
 }
+#ifdef __APPLE__
+/* macOS: the macOS kernel holds [0x0fc0000000, 0x7000000000) in every process, and the game maps one subsystem's
+ * memory at fixed addresses from 0x1000000000 (0x748d50: two maps at the base and base+0x8000000; 0x749210: a
+ * flexible map with the base as its address). Their movabs immediates are moved to BB_MAC_APP_AREA. */
+static void patch_app_area(unsigned char *image, uint64_t size) {
+    static const uint64_t sites[] = {0x748d85, 0x748d8f, 0x749247, 0x74925a};
+    const uint64_t from = BB_PS4_APP_AREA, to = BB_MAC_APP_AREA;
+    unsigned patched = 0;
+    for (size_t i = 0; i < sizeof(sites) / sizeof(sites[0]); ++i) {
+        if (size < sites[i] + 10) continue;
+        unsigned char *site = image + sites[i];
+        uint64_t imm;
+        memcpy(&imm, site + 2, 8);
+        if ((site[0] != 0x48 && site[0] != 0x49) || site[1] < 0xb8 || site[1] > 0xbf || imm != from) {
+            printf("macOS: %#" PRIx64 " is not a movabs of the app area base; not patched\n", sites[i]);
+            continue;
+        }
+        memcpy(site + 2, &to, 8);
+        ++patched;
+    }
+    printf("macOS: app area base %#" PRIx64 " moved to %#" PRIx64 " at %u of 4 sites\n", from, to, patched);
+}
+#endif
 /* BB_CLOUD_STALE=1 (opt-in; gpu/shadps4/video_core/page_manager.cpp): trueSKY's cloud sample asks the readback getter
  * at 0x60265e (lea rcx, [rbp-0x14c]; call 0x758980); the call goes to the host hook through a near thunk. */
 static void patch_cloud_get(unsigned char *image, uint64_t size) {
@@ -1145,6 +1230,67 @@ static float cull_factor(const char *name, float fallback) {
     const float value=env && *env ? (float)atof(env) : fallback;
     return value>=0.0f && value<=4.0f ? value : fallback;
 }
+static void apply_raindrop_resolution(unsigned char *image, uint64_t size) {
+    /* Windscreen raindrop heightmap (0x509a400000, R8G8Unorm) and normal map (0x501abf8000,
+     * R5G6B5Unorm) are hardcoded to 2048x1024 in eboot 1.28 regardless of render resolution.
+     * BB_RAINDROP_RES=2 (default) doubles both to 4096x2048 (4x texels); 1 keeps stock 2048x1024.
+     * BB_RAINDROP_HQ_FMT=0 (default) keeps stock R5G6B5, 1 promotes normal map to R8G8B8A8_UNORM
+     * (enum 0x01), 2 promotes to R16G16B16A16_UNORM (enum 0x25). */
+    const char *res_env = getenv("BB_RAINDROP_RES");
+    const int scale = res_env && *res_env ? atoi(res_env) : 2;
+    const char *fmt_env = getenv("BB_RAINDROP_HQ_FMT");
+    const int hq_fmt = fmt_env && *fmt_env ? atoi(fmt_env) : 0;
+    if ((scale != 2 && scale != 4) && hq_fmt <= 0) return;
+    if (size < 0x617af2) return;
+
+    static const unsigned char expect_create[] = {0xba, 0x00, 0x08, 0x00, 0x00, 0xb9, 0x00, 0x04, 0x00, 0x00};
+    static const unsigned char expect_guard[]  = {0x81, 0x78, 0x2c, 0x00, 0x08, 0x00, 0x00, 0x75, 0x09,
+                                                  0x81, 0x78, 0x30, 0x00, 0x04, 0x00, 0x00};
+    static const unsigned char expect_norm_c[] = {0xc7, 0x45, 0xb8, 0x00, 0x00, 0x00, 0x45,
+                                                  0xc7, 0x45, 0xbc, 0x00, 0x00, 0x80, 0x44,
+                                                  0xc7, 0x45, 0xc0, 0x00, 0x00, 0x00, 0x3a,
+                                                  0xc7, 0x45, 0xc4, 0x00, 0x00, 0x80, 0x3a};
+    static const unsigned char expect_draw_c[] = {0xc7, 0x45, 0xb0, 0x00, 0x00, 0x00, 0x45,
+                                                  0xc7, 0x45, 0xb4, 0x00, 0x00, 0x80, 0x44,
+                                                  0xc7, 0x45, 0xb8, 0x00, 0x00, 0x00, 0x3a,
+                                                  0xc7, 0x45, 0xbc, 0x00, 0x00, 0x80, 0x3a};
+    static const unsigned char expect_fmt[]    = {0xc7, 0x04, 0x24, 0x28, 0x00, 0x00, 0x00};
+
+    if (scale == 2 || scale == 4) {
+        if (!memcmp(image + 0x613e18, expect_create, sizeof expect_create) &&
+            !memcmp(image + 0x615041, expect_guard, sizeof expect_guard) &&
+            !memcmp(image + 0x6155c8, expect_create, sizeof expect_create) &&
+            !memcmp(image + 0x617ae0, expect_guard, sizeof expect_guard) &&
+            !memcmp(image + 0x617338, expect_norm_c, sizeof expect_norm_c) &&
+            !memcmp(image + 0x61749a, expect_draw_c, sizeof expect_draw_c)) {
+            const uint32_t w = 2048u * (uint32_t)scale;
+            const uint32_t h = 1024u * (uint32_t)scale;
+            const float fw = (float)w, fh = (float)h;
+            const float inv_w = 1.0f / fw, inv_h = 1.0f / fh;
+            /* Texture allocations (normal map 0x613e18 + heightmap 0x6155c8) and size guards. */
+            memcpy(image + 0x613e19, &w, 4); memcpy(image + 0x613e1e, &h, 4);
+            memcpy(image + 0x615044, &w, 4); memcpy(image + 0x61504d, &h, 4);
+            memcpy(image + 0x6155c9, &w, 4); memcpy(image + 0x6155ce, &h, 4);
+            memcpy(image + 0x617ae3, &w, 4); memcpy(image + 0x617aec, &h, 4);
+            /* GenerateNormalMapSprinkle: update W/H, keep texel finite-diff step (1/2048, 1/1024)
+             * so physical droplet normal steepness/refraction matches stock PS4 while sampling at 4x res. */
+            memcpy(image + 0x61733b, &fw, 4); memcpy(image + 0x617342, &fh, 4);
+            /* RenderWaterDropletsSprinkle: update W/H and 1/W, 1/H. */
+            memcpy(image + 0x61749d, &fw, 4); memcpy(image + 0x6174a4, &fh, 4);
+            memcpy(image + 0x6174ab, &inv_w, 4); memcpy(image + 0x6174b2, &inv_h, 4);
+            printf("Raindrops: windscreen droplet atlas scaled %dx to %ux%u\n", scale, w, h);
+        } else {
+            printf("Raindrops: eboot 1.28 droplet sites did not match; keeping 2048x1024\n");
+        }
+    }
+    if (hq_fmt > 0 && !memcmp(image + 0x613e11, expect_fmt, sizeof expect_fmt)) {
+        const uint32_t fmt_enum = (hq_fmt == 2) ? 0x25u : 0x01u; /* R16G16B16A16_UNORM or R8G8B8A8_UNORM */
+        memcpy(image + 0x613e14, &fmt_enum, 4);
+        printf("Raindrops: windscreen normal map promoted to %s (enum 0x%02x)\n",
+               hq_fmt == 2 ? "R16G16B16A16Unorm" : "R8G8B8A8Unorm", fmt_enum);
+    }
+}
+
 static void apply_cull_scale(unsigned char *image, uint64_t size) {
     if (size<0x60fff0) return;
     const float scales[3]={cull_factor("BB_CULL_SCALE",0.25f),cull_factor("BB_CULL_SCALE_ZPASS",1.0f),
@@ -1211,7 +1357,11 @@ void runtime_restart(void) {
      * restart goes through run.sh, which reads the settings the launcher wrote. */
     const char *command=getenv("BB_RESTART_COMMAND");
     puts(command && *command ? "Runtime: restarting" : "Runtime: restarting through run.sh");
+#ifdef __APPLE__
+    bb_mac_close_from(3);
+#else
     syscall(SYS_close_range, 3u, ~0u, 0u);
+#endif
     if (command && *command) execlp("bash", "bash", "-c", command, (char *)NULL);
     else execlp("bash", "bash", "run.sh", (char *)NULL);
     perror("runtime_restart: exec");
@@ -1383,7 +1533,14 @@ static void print_system_info(void) {
     }
 }
 #endif
+#ifdef __APPLE__
+/* Cocoa needs the first thread for the window (compat_macos.c bb_mac_main). */
+static int probe_main(int argc, char **argv);
+int main(int argc, char **argv) { return bb_mac_main(probe_main, argc, argv); }
+static int probe_main(int argc, char **argv) {
+#else
 int main(int argc, char **argv) {
+#endif
 #ifdef _WIN32
     start_tick=GetTickCount64();
 #endif
@@ -1403,7 +1560,7 @@ int main(int argc, char **argv) {
     guest_cpu_init(runtime_low_map);
 #endif
     if (argc == 2 && !strcmp(argv[1], "--vulkan-only")) return vulkan_smoke();
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__APPLE__)
     /* The PS4 user range must stay free of host allocations (GPU driver, heaps), and the guest
      * TCB needs one of the 64 TEB TLS slots before DLLs (Vulkan drivers) take them. */
     runtime_memory_reserve();
@@ -1657,13 +1814,18 @@ int main(int argc, char **argv) {
     if (!cpu_only) scene_debug_install();
     if (!cpu_only) apply_upscale_render_size(image, size);
     if (!cpu_only) apply_ui_resolution(image, size);
+    if (!cpu_only) apply_raindrop_resolution(image, size);
     if (!cpu_only) apply_cull_scale(image, size);
     if (!cpu_only) patch_shared_alloc(image, size);
+    if (!cpu_only) patch_badge_readback(image, size);
     if (!cpu_only && !patch_exposure_exact(image, size)) patch_exposure_copy(image, size);
     if (!cpu_only) patch_cloud_get(image, size);
     if (!cpu_only) patch_query_get(image, size);
     if (!cpu_only) patch_crowd_get(image, size);
-#ifdef _WIN32
+#ifdef __APPLE__
+    patch_app_area(image, size);
+#endif
+#if defined(_WIN32) || defined(__APPLE__)
     printf("Guest TCB loads redirected to the TEB TLS slot: %" PRIu64 "\n", patch_tcb_loads(segments, ns));
 #endif
     const char *sse4a_rewrite=getenv("BB_SSE4A_REWRITE"); /* 1 forces it on, 0 leaves every site to the fault handler */
@@ -1676,6 +1838,41 @@ int main(int argc, char **argv) {
     resource_entry_install();
     if (!cpu_only) camera_patch_install();
     if (!cpu_only) horizon_lock_install();
+#ifdef _WIN32
+    {
+        /* Collect all known guest code roots (entry, module inits, function bindings, code relocs)
+         * so CFG-guided Ivy Bridge rewriting only touches genuine instructions, never .rodata. */
+        uint64_t max_roots = 1 + module_count + import_count + nr;
+        uint64_t *ivy_roots = malloc((size_t)(max_roots * sizeof(*ivy_roots)));
+        BbIvySegment *ivy_segs = malloc((size_t)(ns * sizeof(*ivy_segs)));
+        if (ivy_roots && ivy_segs) {
+            uint64_t rcount = 0;
+            for (uint64_t i = 0; i < ns; ++i) {
+                ivy_segs[i].address = segments[i].address;
+                ivy_segs[i].size = segments[i].size;
+                ivy_segs[i].flags = segments[i].flags;
+            }
+            ivy_roots[rcount++] = entry;
+            for (uint64_t m = 0; m < module_count; ++m) ivy_roots[rcount++] = modules[m].init;
+            for (uint64_t i = 0; i < import_count; ++i)
+                if (bindings[i] && binding_kinds[i] == 1) ivy_roots[rcount++] = bindings[i];
+            for (uint64_t i = 0; i < nr; ++i) {
+                if (relocs[i].kind == 0 && relocs[i].value < size) {
+                    for (uint64_t s = 0; s < ns; ++s) {
+                        if ((segments[s].flags & 1) && relocs[i].value >= segments[s].address &&
+                            relocs[i].value - segments[s].address < segments[s].size) {
+                            ivy_roots[rcount++] = relocs[i].value;
+                            break;
+                        }
+                    }
+                }
+            }
+            bbgpu_ivy_rewrite_guest(image, size, ivy_segs, ns, ivy_roots, rcount);
+        }
+        free(ivy_roots);
+        free(ivy_segs);
+    }
+#endif
     protect(traps, round_page((import_count + 1) * 32), 5);
     protect(image, round_page(size), 0);
     int executable_entry = 0;

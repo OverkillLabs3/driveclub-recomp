@@ -19,6 +19,11 @@ This produces `out/DriveClubGame.exe` without diagnostic capture/profiling code.
 For a separate diagnostic executable, use `BB_DIAGNOSTICS=ON bash build.sh`; see
 [Runtime diagnostics builds](docs/runtime-diagnostics.md).
 
+For the optional Streamline path used by MFG Unlocker on RTX 20 and 30, build
+with `BB_STREAMLINE_SDK=<unpacked Streamline SDK directory> bash build.sh`.
+The path uses the headers from [Streamline 2.14.16](https://github.com/NVIDIA-RTX/Streamline/releases/tag/v2.14.16)
+and loads the runtime only when an MFG Unlocker mode is selected.
+
 ## Release
 
     bash packaging/package.sh 1.0
@@ -33,7 +38,8 @@ The Linux workflow needs no MSYS2 on the developer's machine and can be started 
 
 - `.github/workflows/appimage.yml` (`ubuntu-24.04`) builds the native Linux runtime with
   `build-linux.sh` (which compiles `src/runtime*.c`) and runs `tools/font_cjk_fallback_test.c`.
-  This is the fast compile/regression gate for the HLE sources.
+  This is the fast compile/regression gate for the HLE sources. The same workflow builds the
+  aarch64 AppImage natively on `ubuntu-24.04-arm` (see [AppImage](#appimage)).
 
 `DriveClubGame.exe` is a WIN32-only CMake target that links `onecore`, `bcrypt` and `ws2_32`,
 so a native Linux runner cannot produce it; build it locally with `bash build.sh` as described
@@ -57,7 +63,57 @@ Run the regression test from the repository root (no game files needed):
     out/font_cjk_fallback_test
     BB_TEST_CJK_FONT=/path/to/a-cjk.ttf out/font_cjk_fallback_test
 
-## Linux (x86_64)
+## macOS (Apple silicon, work in progress)
+
+The macOS build is the Linux runtime built as an **x86_64** program: the game's own code is
+x86-64 and runs on the host CPU, which on Apple silicon is Rosetta 2. Every library is x86_64
+too. Vulkan is the Khronos loader over MoltenVK.
+
+Host tools (Homebrew, arm64 is fine): `brew install cmake ninja pkg-config nasm glslang boost nlohmann-json`,
+plus Rosetta 2 (`softwareupdate --install-rosetta`).
+
+    bash packaging/macos/fetch-deps.sh   # x86_64 dependencies into out/deps-macos, once
+    bash build-macos.sh
+
+This produces `out/driveclub-probe`, `out/gpu/libbbgpu.dylib`, `out/driveclub-prepare`,
+`out/driveclub-launcher`, and `out/libMoltenVK.dylib` with its `out/MoltenVK_icd.json` (the video
+core points the Vulkan loader at the executable's folder on macOS). Check Vulkan with
+`out/driveclub-probe --vulkan-only` (set `VK_DRIVER_FILES=out/MoltenVK_icd.json` for this test).
+
+What differs from Linux (`src/compat_macos.h`, force-included into the runtime):
+
+- **Address space.** The macOS kernel holds `[0x0fc0000000, 0x7000000000)` in every process, so the
+  PS4 user range starts at `0x7000000000` (still below 1 TiB). The game maps one subsystem at fixed
+  addresses from `0x1000000000`, inside that hole; the loader moves the four `movabs` that load the
+  base to `0xb000000000` (`probe.c` `patch_app_area`), a range the allocator leaves free. `[0x0400000000, 0x0fc0000000)` and
+  `[0x7000000000, 0xfc00000000)` are reserved before `main`, because macOS places the host's own
+  mappings low and growing.
+- **The runtime heap.** The guest packs host pointers it is handed into 40 bits. glibc's brk heap is
+  low; macOS's malloc zones are not. The runtime's `malloc` family goes to a small allocator over
+  `[0x0400000000, 0x0800000000)`.
+- **Guest TLS.** GS is the pthread TSD on macOS and cannot be moved: the guest TCB lives in a TSD
+  slot and the loader rewrites `mov reg, gs:[0]` to `gs:[8*key]`, as it rewrites it to a TEB slot on
+  Windows.
+- **Signals.** Protection faults on mapped pages arrive as `SIGBUS`; registers come from
+  `uc_mcontext->__ss`.
+- **The main thread.** Cocoa works on the first thread only: `main` runs the runtime on a second
+  thread and keeps the first for the GPU library's window and event loop (`bb_mac_main`).
+- epoll is epoll-shim (over kqueue); thread affinity is quality of service.
+
+What differs in the video core, chosen from what the device reports rather than by platform:
+
+- **No `nullDescriptor`.** Empty bindings get zeroed placeholder buffers and 1x1 images in the shape
+  the shader declares (`vk_null_resources.h`). `robustBufferAccess2` is optional.
+- **No sparse buffers.** The buffer arenas are plain buffers over slices of one lazily committed
+  host mapping that shadows the guest address space, imported with `VK_EXT_external_memory_host`;
+  residency is bookkeeping only (`buffer.h` `host_shadow_arenas`).
+- **Barycentrics.** MoltenVK cannot translate `PerVertexKHR` inputs, so the recompiler takes its
+  no-barycentrics path there.
+
+Known gaps: geometry shaders are skipped (Metal has none), and other features MoltenVK lacks
+(custom border colors, depth clip enable, attachment feedback loops) are missing.
+
+## Linux (x86_64 and aarch64)
 
 The Linux support comes from the upstream ARM Linux branch
 ([seregasmith/ARM_linux_driveclub-recomp](https://github.com/seregasmith/ARM_linux_driveclub-recomp),
@@ -68,6 +124,23 @@ no FEX library is built. CMake builds `libbbgpu.so`; the loader/HLE runtime is c
 build; `driveclub-prepare` (from `tools/prepare_cli.cpp`, using the portable
 `launcher/prepare.cpp`) prepares the game dumps, and the AppImage's `AppRun` starts the runtime
 with the prepared files.
+
+On aarch64 (ARM64 handhelds and boards: Snapdragon devices on SteamOS ARM, Armada OS and the like)
+the game's x86-64 code runs in FEXCore's JIT, linked into `out/fex/libbbcpu.so` from `cpu/` and
+the `third_party/FEX` submodule (`git submodule update --init --recursive third_party/FEX`);
+the runtime, the GPU library and Vulkan stay native. `build-linux.sh` does this by itself on an
+aarch64 machine. On both architectures it also builds `out/driveclub-cpu-selftest`, which checks
+the guest CPU's crossings without the game (shipped in the aarch64 AppImage as
+`AppRun --cpu-selftest`). FEX needs Clang (`FEX_CC`/`FEX_CXX`, default
+`clang`/`clang++`) and uses the fmt it ships with.
+
+Cross-compiling for aarch64 on an x86_64 machine works with `BB_ARCH=aarch64`, `CC`/`CXX` for the
+target (e.g. wrappers around `clang --target=aarch64-linux-gnu -fuse-ld=lld`), a
+`CMAKE_TOOLCHAIN_FILE` for the CMake parts (with `llvm-ar`/`llvm-ranlib` as `CMAKE_AR`,
+`CMAKE_<LANG>_COMPILER_AR` and `CMAKE_RANLIB`, and `CMAKE_CXX_SCAN_FOR_MODULES=OFF`) and
+`PKG_CONFIG_LIBDIR` pointing at the target's pkg-config folders, for example in an Ubuntu 24.04
+container with the arm64 `-dev` packages (multiarch). `packaging/appimage/fetch-deps.sh` then
+cross-builds SDL3 and FFmpeg, and `build-appimage.sh` packs the aarch64 AppImage (`STRIP=llvm-strip`).
 
 ### Dependencies
 
@@ -80,7 +153,7 @@ Ubuntu 24.04 or newer:
       glslang-tools libx11-dev libxext-dev libxrandr-dev libxi-dev \
       libxcursor-dev libxfixes-dev libxinerama-dev libxss-dev libxtst-dev \
       libasound2-dev libpulse-dev libpipewire-0.3-dev \
-      libxkbcommon-dev libudev-dev libdrm-dev \
+      libxkbcommon-dev libudev-dev libdrm-dev libwayland-dev wayland-protocols libdecor-0-dev \
       nasm squashfs-tools
 
 Ubuntu 24.04 has no `libsdl3-dev` or `libtsl-robin-map-dev`, and its Vulkan headers are older
@@ -122,12 +195,27 @@ README.
 `BB_RESTART_COMMAND` lets the in-game settings restart the runtime (the AppImage sets it to
 the AppImage itself with `--play`).
 
+#### DLSS
+
+DLSS and DLSS Frame Generation need the DLSS bridge and NVIDIA's NGX libraries next to
+`libbbgpu.so`. With a checkout of the [NVIDIA DLSS SDK](https://github.com/NVIDIA/DLSS)
+(only `include/` and `lib/Linux_x86_64` are used), point `BB_DLSS_SDK` at it:
+
+    BB_DLSS_SDK=/path/to/DLSS bash build-linux.sh
+
+This also builds `out/gpu/libdriveclub_dlss.so` (from `gpu/dlss_bridge`) and copies
+`libnvidia-ngx-dlss.so.*` and `libnvidia-ngx-dlssg.so.*` from the SDK beside it; the AppImage
+bundles them when they are there. NGX itself comes from the NVIDIA driver
+(`libnvidia-ngx.so.1`, part of the driver's utilities package). Without the bridge the game
+keeps FSR and logs `Anti-aliasing: DLSS is not available; using FSR 3.1`.
+
 ### AppImage
 
     bash packaging/appimage/build-appimage.sh 0.4.0
 
 This builds the runtime and the native Linux launcher (unless `SKIP_BUILD=1`), stages an
-AppDir and writes `release/driveclub-recomp-0.4.0-x86_64.AppImage` and its `.sha256`. Running
+AppDir and writes `release/driveclub-recomp-0.4.0-<arch>.AppImage` (`x86_64` or `aarch64`) and
+its `.sha256`. Running
 the AppImage without arguments opens the launcher; `--play` skips it. The launcher keeps its
 data in `data/` beside the AppImage when that folder is writable, like the Windows build, and
 otherwise in `~/.local/share/driveclub-recomp`. DATA FOLDER > Change... selects another
@@ -144,11 +232,16 @@ The package bundles SDL3, the minimal FFmpeg, fmt, protobuf, zydis, libpng, the 
 ImGui code, its bundled interface font and the C++ runtime. glibc, the Vulkan
 loader/ICD/driver, the X11 stack (through XWayland on Wayland desktops), the font stack and the
 audio backends stay the host's (bundling them breaks the driver and the desktop). It is built on
-Ubuntu 24.04, so it needs glibc 2.39 or newer on the player's machine.
+Ubuntu 24.04, so it needs glibc 2.39 or newer on the player's machine. On aarch64 the host's
+Vulkan driver is Turnip (Mesa) for Adreno GPUs: Mesa 26 lost the device on the Adreno 740 without
+the fixes in seregasmith's `packaging/mesa-sm8550` patches; SteamOS ARM's current Mesa (27.0-devel)
+runs the game as it is.
 
-`.github/workflows/appimage.yml` builds the AppImage on `ubuntu-24.04` for tag pushes
+`.github/workflows/appimage.yml` builds the AppImage for x86_64 on `ubuntu-24.04` and for aarch64
+on `ubuntu-24.04-arm` (natively, FEX from the submodule) for tag pushes
 (`v*`), manual runs and pull requests that touch the pipeline, extracts the built AppImage and
-smoke-tests it (`--version`, `--selftest`, `--help`), failing on unresolved shared libraries,
+smoke-tests it (`--version`, `--selftest`, `--help`, and on aarch64 `--cpu-selftest`), failing on
+unresolved shared libraries,
 and uploads it as an artifact.
 
 ## Finding a stall

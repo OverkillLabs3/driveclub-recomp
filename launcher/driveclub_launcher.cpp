@@ -378,6 +378,7 @@ int hdr_saved = -1, hdr_paper_saved = -1, hdr_peak_saved = -1;
 void NameNativeUpscale();
 int aa_saved = 0;     // "Anti-aliasing" choice, from launcher.ini
 int fgen_saved = 0;   // "Frame generation" choice, from launcher.ini
+constexpr int kSavedFrameGeneration[]{0, 2, 6, 7};
 int mirror_saved = 0;  // "Mirror and reflection updates" choice, from launcher.ini
 int aniso_saved = 0;   // "Anisotropic filtering" choice, from launcher.ini
 std::wstring g_name = L"Player";  // in-game player name, from "name=" in launcher.ini
@@ -398,6 +399,9 @@ int g_neural = -1, neural_saved = 0;  // "Neural rendering" toggle (BB_NEURAL), 
 int g_fsrver = -1, fsrver_saved = 0;  // "FSR version" row (BB_UPSCALER fsr3 / fsr4); launcher.ini fsrver=
 int g_fgpace = -1, fgpace_saved = 0;  // "Frame generation pacing" row (BB_FG_PACING=gpu); launcher.ini fgpace=
 int g_reflex = -1, reflex_saved = 0;  // "NVIDIA Reflex" row (BB_REFLEX); launcher.ini reflex=
+int g_raindrop_res = -1, raindrop_res_saved = 1;                // "Droplet resolution" (BB_RAINDROP_RES: 1 / 2); launcher.ini raindrop_res=
+int g_raindrop_normal_fmt = -1, raindrop_normal_fmt_saved = 0;  // "Droplet normal precision" (BB_RAINDROP_HQ_FMT: 0 / 1 / 2); launcher.ini raindrop_normal_fmt=
+int g_sample_locations = -1, sample_locations_saved = 1;        // "Exact 2x2 rain sampling" (BB_SAMPLE_LOCATIONS: 0 / 1); launcher.ini sample_locations=
 int g_inres = -1, g_wide = -1, g_aspect = -1, g_outres = -1, g_preset = -1, g_mirror = -1, g_aniso = -1, g_fps = -1, g_fgen = -1, g_aa = -1, g_up = -1, g_lang = -1;
 
 // Graphics detail rows (graphics.cpp): the control of each, and its choice from launcher.ini (-1 = not saved yet).
@@ -551,8 +555,9 @@ std::vector<std::wstring> g_bench_ran_lines;  // every setting the game reported
 // overrides (BB_FPS_LIMIT=40, ...). Only these are left alone; the launcher's own values are replaced each time.
 std::vector<std::wstring> g_user_env;
 void SnapshotUserEnv() {
-  for (const wchar_t* name : {L"BB_FPS_LIMIT", L"BB_PRESENT_MODE", L"BB_LANGUAGE", L"BB_AA_SCALE", L"BB_AA", L"BB_FRAME_GEN", L"BB_FRAME_GEN_MULTIPLIER", L"BB_FRAME_GEN_AUTO",
-                             L"BB_TEXTURE_REPETITION", L"BB_GEARBOX", L"BB_BRAKE_ASSIST", L"BB_HARDCORE", L"BB_WHEEL_ASSIST"}) {
+  for (const wchar_t* name : {L"BB_FPS_LIMIT", L"BB_PRESENT_MODE", L"BB_LANGUAGE", L"BB_AA_SCALE", L"BB_AA", L"BB_FRAME_GEN", L"BB_FRAME_GEN_MULTIPLIER", L"BB_FRAME_GEN_AUTO", L"BB_MFG_UNLOCKER",
+                             L"BB_TEXTURE_REPETITION", L"BB_GEARBOX", L"BB_BRAKE_ASSIST", L"BB_HARDCORE", L"BB_WHEEL_ASSIST",
+                             L"BB_RAINDROP_RES", L"BB_RAINDROP_HQ_FMT", L"BB_SAMPLE_LOCATIONS"}) {
 
     if (GetEnvironmentVariableW(name, nullptr, 0) != 0) g_user_env.push_back(name);
   }
@@ -1420,21 +1425,26 @@ void BuildModel() {
                 L"\x2022 Off: only what the game asks for.\n"
                 L"Tip: it costs very little on any graphics card.",
                 {L"Automatic", L"Off", L"2x", L"4x", L"8x", L"16x"}, {"@aniso", "", "", "", "", ""}, 0);
-  g_fgen = seg(L"Frame generation (experimental)",
-               L"Adds a generated frame between each two real ones, so motion looks 2 to 4 times as smooth.\n"
-               L"\x2022 FSR 3.1 (2x): any graphics card.\n"
-               L"\x2022 DLSS (2x): GeForce RTX 40 series or newer. DLSS (3x) and (4x): RTX 50 series.\n"
-               L"\x2022 DLSS (Auto): picks the multiplier that keeps the display's refresh rate.\n"
+  g_fgen = picker_choices(L"Frame generation (experimental)",
+               L"Generates intermediate frames during races in SDR.\n"
+               L"\x2022 DLSS (2x) requires a GeForce RTX 40 series or newer.\n"
+               L"\x2022 DLSS MFG modes appear when MFGUnlocker.dll is in the runtime folder.\n"
+               L"\x2022 The runtime can fall back to FSR 3.1 if DLSS Frame Generation is unavailable.\n"
                L"Note: it adds a little delay and can smear fast motion.\n"
                L"Tip: best when the game already runs at 45 FPS or more; use the Unlocked frame rate with it.",
-               {L"Off", L"FSR 3.1 (2x)", L"DLSS (2x)", L"DLSS (3x)", L"DLSS (4x)", L"DLSS (Auto)"}, {"@fgen", "", "", "", "", ""}, 0);
+               {L"Off", L"DLSS (2x)"}, {"@fgen", ""}, 0);
+  if (Exists(g_runtime + L"\\MFGUnlocker.dll")) {
+    auto& generation = g_c[g_fgen];
+    generation.items.insert(generation.items.end(), {L"DLSS MFG (3x)", L"DLSS MFG (4x)"});
+    generation.patches.resize(generation.items.size());
+  }
   g_reflex = seg(L"NVIDIA Reflex",
                  L"Cuts the delay between your input and the picture on GeForce graphics cards (the driver paces the game so it does not queue frames ahead). Worth turning on with frame generation, which adds a frame of delay by itself. On: lower delay. Boost: the lowest, with the graphics card kept at full clocks (uses more power). It does nothing on other graphics cards.",
                  {L"Off", L"On", L"Boost"}, {"@reflex", "", ""}, 0);
   g_fgpace = seg(L"Frame generation pacing",
                  L"How the generated frames are spaced in time. Standard spaces them from when the game's frame reaches the presenter. GPU timing (experimental) spaces them from when the graphics card finished the frame, which can feel smoother when the frame rate varies. Press Ctrl+F8 in the game to switch between them and compare.",
                  {L"Standard", L"GPU timing (experimental)"}, {"@fgpace", ""}, 0);
-  g_fgen = g_fgpace = -1;  // frame generation is not offered in this release: the rows are made, but not shown
+  g_fgpace = -1;  // Use the standard frame generation pacer.
   g_neural = toggle(L"Neural rendering (experimental)",
                     L"NVIDIA's neural rendering model touches up the picture after upscaling (style, tone and detail). Only for GeForce RTX cards, and it needs NVIDIA's own nvngx_dlssnr.dll in the game's runtime folder, which is not included and which you must be licensed to use. This row appears only when that file is there. It costs frame rate.",
                     "@neural", false);
@@ -1621,6 +1631,21 @@ void BuildModel() {
                            L"\x2022 Off is a little sharper.\n"
                            L"\x2022 Photo mode turns it off.",
                            "@gfx", true);
+  g_raindrop_res = seg(L"Droplet resolution",
+                       L"Resolution of the windscreen raindrop simulation and normal map.\n"
+                       L"\x2022 Game (2048): PS4's 2048x1024 droplet atlas.\n"
+                       L"\x2022 2x (4096): 4096x2048 atlas (4x texels) for sharper droplets and streaks.",
+                       {L"Game (2048)", L"2x (4096)"}, {"@raindrop_res", ""}, 1);
+  g_raindrop_normal_fmt = seg(L"Droplet normal precision",
+                              L"Bit depth of the windscreen droplet normal map.\n"
+                              L"\x2022 Game (5-6-5): PS4's 16-bit R5G6B5 format.\n"
+                              L"\x2022 High (8-bit): R8G8B8A8 for smoother refraction gradients.\n"
+                              L"\x2022 Ultra (16-bit): R16G16B16A16 for maximum refraction precision.",
+                              {L"Game (5-6-5)", L"High (8-bit)", L"Ultra (16-bit)"}, {"@raindrop_normal_fmt", "", ""}, 0);
+  g_sample_locations = toggle(L"Exact 2x2 rain sampling",
+                              L"Uses Vulkan programmable sample locations so the 4x MSAA windscreen rain pass matches PS4's exact 2x2 subpixel grid.\n"
+                              L"\x2022 Fixes jagged 2x2 block aliasing on windshield droplets.",
+                              "@sample_locations", true);
   auto picker = [](const wchar_t* label, const wchar_t* hint, const char* tag) {
     Ctl c{label, hint, Kind::Picker, {L""}, {tag}, 0, 0};
     g_c.push_back(std::move(c));
@@ -1810,6 +1835,7 @@ void BuildModel() {
                                       g_gfx[kGfxShadows], g_gfx[kGfxParticles], g_texture_repetition}, 0, kTabDetail});
   g_cards.push_back({L"REFLECTIONS", {g_gfx[kGfxSsr], g_mirror}, 0, kTabDetail});
   g_cards.push_back({L"CAMERA EFFECTS", {g_gfx[kGfxBlur], g_motion_blur, g_gfx[kGfxDust], g_gfx[kGfxHaze], g_gfx[kGfxFxaa]}, 0, kTabDetail});
+  g_cards.push_back({L"WINDSCREEN RAIN", {g_raindrop_res, g_raindrop_normal_fmt, g_sample_locations}, 0, kTabDetail});
   g_cards.push_back({L"NEURAL RENDERING", {g_neural, g_nr_sub[0], g_nr_sub[1], g_nr_sub[2], g_nr_sub[3], g_nr_sub[4]}, 0, kTabDetail,
                      L"Touches up the picture after upscaling. Needs a GeForce RTX card and NVIDIA's own nvngx_dlssnr.dll in the runtime folder: this release does not include it."});
   g_cards.push_back({L"PLAYER", {pname, g_lang}, 0, kTabGameplay});
@@ -1999,6 +2025,9 @@ void LoadSettings() {
       if (line.rfind(kGfxKey[k], 0) == 0) gfx_saved[k] = atoi(line.substr(strlen(kGfxKey[k])).c_str());
     }
     if (line.rfind("motion_blur=", 0) == 0) motion_blur_saved = line.substr(12) == "fast" ? 1 : 0;
+    if (line.rfind("raindrop_res=", 0) == 0) raindrop_res_saved = atoi(line.substr(13).c_str());
+    if (line.rfind("raindrop_normal_fmt=", 0) == 0) raindrop_normal_fmt_saved = atoi(line.substr(20).c_str());
+    if (line.rfind("sample_locations=", 0) == 0) sample_locations_saved = atoi(line.substr(17).c_str());
     if (line.rfind("unlock_all=", 0) == 0) unlock_all_cars = line.substr(11) == "1";
     if (line.rfind("skip_intro=", 0) == 0) skip_intro_saved = line.substr(11) == "1";
     if (line.rfind("telemetry=", 0) == 0) telemetry_saved = atoi(line.substr(10).c_str());
@@ -2170,7 +2199,15 @@ void LoadSettings() {
     for (int p : g_picture) if (p >= 0) g_c[p].loaded = g_c[p].sel;
   }
   if (g_aa >= 0 && aa_saved >= 1 && aa_saved <= 2) g_c[g_aa].sel = aa_saved;
-  if (g_fgen >= 0 && fgen_saved >= 1 && fgen_saved <= 5) g_c[g_fgen].sel = fgen_saved;
+  if (g_fgen >= 0) {
+    auto& generation = g_c[g_fgen];
+    for (size_t choice = 0; choice < generation.items.size(); ++choice) {
+      if (kSavedFrameGeneration[choice] == fgen_saved) {
+        generation.sel = int(choice);
+        break;
+      }
+    }
+  }
   if (g_reflex >= 0 && reflex_saved >= 0 && reflex_saved <= 2) g_c[g_reflex].sel = reflex_saved;
   if (g_fgpace >= 0) g_c[g_fgpace].sel = fgpace_saved == 1 ? 1 : 0;
   if (g_fsrver >= 0 && fsrver_saved >= 0 && fsrver_saved <= 2) g_c[g_fsrver].sel = fsrver_saved;
@@ -2184,6 +2221,9 @@ void LoadSettings() {
     c.sel = gfx_saved[k] >= 0 && gfx_saved[k] < choices ? gfx_saved[k] : c.def;
   }
   if (g_motion_blur >= 0) g_c[g_motion_blur].sel = motion_blur_saved;
+  if (g_raindrop_res >= 0) g_c[g_raindrop_res].sel = (std::clamp)(raindrop_res_saved, 0, 1);
+  if (g_raindrop_normal_fmt >= 0) g_c[g_raindrop_normal_fmt].sel = (std::clamp)(raindrop_normal_fmt_saved, 0, 2);
+  if (g_sample_locations >= 0) g_c[g_sample_locations].sel = sample_locations_saved ? 1 : 0;
   if (g_prompts >= 0) g_c[g_prompts].sel = (std::clamp)(prompts_saved, 0, 2);
   if (g_xbox_buttons >= 0) g_c[g_xbox_buttons].sel = (std::clamp)(xbox_buttons_saved, 0, 1);
   if (g_ps_buttons >= 0) g_c[g_ps_buttons].sel = (std::clamp)(ps_buttons_saved, 0, 1);
@@ -2338,7 +2378,7 @@ bool SaveSettings() {
       if (c.kind == Kind::Toggle && c.patches[0] == "@triggers") triggers_saved = c.sel != 0 ? 1 : 0;
     }
     ini << "update=" << Narrow(g_folder[0].path) << "\r\nbase=" << Narrow(g_folder[1].path) << "\r\nfps=" << (fps_on ? 1 : 0)
-        << "\r\nfast=" << (fast_on ? 1 : 0) << "\r\nunlocked=" << ((g_fps >= 0 && g_c[g_fps].sel >= 3) ? g_c[g_fps].sel - 2 : 0) << "\r\nskip_gpu_check=" << (g_skip_gpu_check ? 1 : 0) << "\r\nmirror=" << (g_mirror >= 0 ? g_c[g_mirror].sel : 0) << "\r\nlanguage=" << g_lang_id << "\r\naniso=" << (g_aniso >= 0 ? g_c[g_aniso].sel : 0) << "\r\nup=" << (g_up >= 0 ? g_c[g_up].sel : 0) << "\r\nsharpness=" << (g_sharp >= 0 ? g_c[g_sharp].sel : 80) << "\r\nfps_cap=" << (g_fps_cap >= 0 && g_c[g_fps_cap].sel < g_c[g_fps_cap].max ? g_c[g_fps_cap].sel : 0) <<"\r\nhdr=" << (g_hdr >= 0 ? g_c[g_hdr].sel : 0) << "\r\nhdr_paper=" << (g_hdr_paper >= 0 ? g_c[g_hdr_paper].sel : 350) << "\r\nhdr_peak=" << (g_hdr_peak >= 0 ? g_c[g_hdr_peak].sel : 1000) << "\r\naa=" << (g_aa >= 0 ? g_c[g_aa].sel : 0) << "\r\nfgen=" << (g_fgen >= 0 ? g_c[g_fgen].sel : fgen_saved) <<"\r\nname=" << Narrow(g_name) << "\r\nprofile=" << (g_profile_row >= 0 ? g_c[g_profile_row].sel : 0) << "\r\nonline=" << (g_online_row >= 0 ? g_c[g_online_row].sel : 0) << "\r\nonline_host=" << Narrow(g_online_host) <<"\r\nfull=" << (full_on ? 1 : 0) << "\r\nskip_intro=" << ((g_skip_intro_row >= 0 && g_c[g_skip_intro_row].sel) ? 1 : 0) << "\r\nunlock_all=" << (unlock_all_on ? 1 : 0) << "\r\ndlc_unlock=" << (unlock_on ? 1 : 0) << "\r\noverlays=" << (g_allow_overlays ? 1 : 0) << "\r\nauto_play=" << (g_auto_play ? 1 : 0) << "\r\ncheck_updates=" << (g_check_updates ? 1 : 0) << "\r\ndraw_threads=" << (g_two_thread ? 1 : 0) << "\r\n";
+        << "\r\nfast=" << (fast_on ? 1 : 0) << "\r\nunlocked=" << ((g_fps >= 0 && g_c[g_fps].sel >= 3) ? g_c[g_fps].sel - 2 : 0) << "\r\nskip_gpu_check=" << (g_skip_gpu_check ? 1 : 0) << "\r\nmirror=" << (g_mirror >= 0 ? g_c[g_mirror].sel : 0) << "\r\nlanguage=" << g_lang_id << "\r\naniso=" << (g_aniso >= 0 ? g_c[g_aniso].sel : 0) << "\r\nup=" << (g_up >= 0 ? g_c[g_up].sel : 0) << "\r\nsharpness=" << (g_sharp >= 0 ? g_c[g_sharp].sel : 80) << "\r\nfps_cap=" << (g_fps_cap >= 0 && g_c[g_fps_cap].sel < g_c[g_fps_cap].max ? g_c[g_fps_cap].sel : 0) <<"\r\nhdr=" << (g_hdr >= 0 ? g_c[g_hdr].sel : 0) << "\r\nhdr_paper=" << (g_hdr_paper >= 0 ? g_c[g_hdr_paper].sel : 350) << "\r\nhdr_peak=" << (g_hdr_peak >= 0 ? g_c[g_hdr_peak].sel : 1000) << "\r\naa=" << (g_aa >= 0 ? g_c[g_aa].sel : 0) << "\r\nfgen=" << (g_fgen < 0 ? fgen_saved : kSavedFrameGeneration[g_c[g_fgen].sel]) <<"\r\nname=" << Narrow(g_name) << "\r\nprofile=" << (g_profile_row >= 0 ? g_c[g_profile_row].sel : 0) << "\r\nonline=" << (g_online_row >= 0 ? g_c[g_online_row].sel : 0) << "\r\nonline_host=" << Narrow(g_online_host) <<"\r\nfull=" << (full_on ? 1 : 0) << "\r\nskip_intro=" << ((g_skip_intro_row >= 0 && g_c[g_skip_intro_row].sel) ? 1 : 0) << "\r\nunlock_all=" << (unlock_all_on ? 1 : 0) << "\r\ndlc_unlock=" << (unlock_on ? 1 : 0) << "\r\noverlays=" << (g_allow_overlays ? 1 : 0) << "\r\nauto_play=" << (g_auto_play ? 1 : 0) << "\r\ncheck_updates=" << (g_check_updates ? 1 : 0) << "\r\ndraw_threads=" << (g_two_thread ? 1 : 0) << "\r\n";
     for (int k = 0; k < kGfxRows; ++k) {
       if (g_gfx[k] >= 0) ini << kGfxKey[k] << g_c[g_gfx[k]].sel << "\r\n";
     }
@@ -2364,6 +2404,9 @@ bool SaveSettings() {
       if (g_nr_sub[k] >= 0) ini << nr_keys[k] << g_c[g_nr_sub[k]].sel << "\r\n";
     }
     ini << "motion_blur=" << (g_c[g_motion_blur].sel == 1 ? "fast" : "slow") << "\r\n";
+    if (g_raindrop_res >= 0) ini << "raindrop_res=" << g_c[g_raindrop_res].sel << "\r\n";
+    if (g_raindrop_normal_fmt >= 0) ini << "raindrop_normal_fmt=" << g_c[g_raindrop_normal_fmt].sel << "\r\n";
+    if (g_sample_locations >= 0) ini << "sample_locations=" << (g_c[g_sample_locations].sel ? 1 : 0) << "\r\n";
     ini << "bench_track=" << kBenchTracks[g_bench_track].id << "\r\nbench_car=" << kBenchCars[g_bench_car].id
         << "\r\nbench_mode=" << g_c[g_bmode].sel << "\r\nbench_tod=" << g_c[g_btod].sel << "\r\nbench_weather=" << g_c[g_bweather].sel
         << "\r\nbench_rain=" << g_c[g_brain].sel << "\r\nbench_length=" << g_c[g_blen].sel << "\r\n";
@@ -3773,12 +3816,24 @@ std::wstring StartGame(HANDLE* process = nullptr) {
     const int r = g_c[g_reflex].sel;
     SetEnvironmentVariableW(L"BB_REFLEX", r == 0 ? L"off" : r == 1 ? L"on" : L"boost");
   }
+  if (g_raindrop_res >= 0 && !UserEnv(L"BB_RAINDROP_RES")) {
+    SetEnvironmentVariableW(L"BB_RAINDROP_RES", g_c[g_raindrop_res].sel == 1 ? L"2" : L"1");
+  }
+  if (g_raindrop_normal_fmt >= 0 && !UserEnv(L"BB_RAINDROP_HQ_FMT")) {
+    const int f = g_c[g_raindrop_normal_fmt].sel;
+    SetEnvironmentVariableW(L"BB_RAINDROP_HQ_FMT", f == 2 ? L"2" : f == 1 ? L"1" : L"0");
+  }
+  if (g_sample_locations >= 0 && !UserEnv(L"BB_SAMPLE_LOCATIONS")) {
+    SetEnvironmentVariableW(L"BB_SAMPLE_LOCATIONS", g_c[g_sample_locations].sel ? L"1" : L"0");
+  }
   if (g_fgen >= 0 && !UserEnv(L"BB_FRAME_GEN")) {
-    const int f = g_c[g_fgen].sel;
-    SetEnvironmentVariableW(L"BB_FRAME_GEN", f == 0 ? L"off" : f == 1 ? L"fsr3" : L"dlss");
+    const int mode = g_c[g_fgen].sel;
+    constexpr const wchar_t* multipliers[]{nullptr, L"2", L"3", L"4"};
+    SetEnvironmentVariableW(L"BB_FRAME_GEN", mode ? L"dlss" : L"off");
     if (!UserEnv(L"BB_FRAME_GEN_MULTIPLIER"))
-      SetEnvironmentVariableW(L"BB_FRAME_GEN_MULTIPLIER", f == 2 ? L"2" : f == 3 ? L"3" : f >= 4 ? L"4" : nullptr);
-    if (f == 5 && !UserEnv(L"BB_FRAME_GEN_AUTO")) SetEnvironmentVariableW(L"BB_FRAME_GEN_AUTO", L"1");
+      SetEnvironmentVariableW(L"BB_FRAME_GEN_MULTIPLIER", multipliers[mode]);
+    if (!UserEnv(L"BB_FRAME_GEN_AUTO")) SetEnvironmentVariableW(L"BB_FRAME_GEN_AUTO", L"0");
+    if (!UserEnv(L"BB_MFG_UNLOCKER")) SetEnvironmentVariableW(L"BB_MFG_UNLOCKER", mode > 1 ? L"1" : nullptr);
   }
 
   // Disable VK_LAYER_AMD_switchable_graphics_1 (from old AMD drivers) which hangs Vulkan init on hybrid laptops

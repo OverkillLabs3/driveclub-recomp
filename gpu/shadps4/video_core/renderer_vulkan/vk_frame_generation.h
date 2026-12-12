@@ -24,6 +24,9 @@
 #include "video_core/texture_cache/image.h"
 
 struct FfxVkFsr3_3_1_6FrameGenerationContext;
+namespace sl {
+struct FrameToken;
+}
 
 namespace Vulkan {
 
@@ -172,6 +175,9 @@ public:
     u32 Generate(vk::CommandBuffer cmdbuf, vk::Image color, vk::ImageView color_view,
                  vk::ImageUsageFlags color_usage, vk::Image hudless, vk::ImageView hudless_view,
                  u32 width, u32 height, std::span<const Output> outputs, u64 address);
+    const sl::FrameToken* TagStreamline(vk::CommandBuffer cmdbuf, vk::Image hudless,
+                                        vk::ImageView hudless_view, u32 width, u32 height,
+                                        u64 address);
 
 
 private:
