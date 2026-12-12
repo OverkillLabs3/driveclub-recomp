@@ -71,6 +71,7 @@ struct Frame {
     };
     std::array<Generated, FrameGenerator::MaxGenerated> generated{};
     u32 generated_count{};
+    const sl::FrameToken* streamline_frame{};
 };
 
 enum SchedulerType {
@@ -153,7 +154,7 @@ private:
     /// bbport: present thread, after a game frame: how many generated frames the display can
     /// show per game frame (frame_gen_limit). `work_ms`: what presentation itself cost, with the
     /// pacing sleeps and the wait for the source on the GPU left out.
-    void UpdateFrameGenLimit(bool wanted, double present_ms);
+    void UpdateFrameGenLimit(bool wanted, u32 shown, double present_ms);
     /// bbport: blits `image` (General layout) into a swapchain image with the overlay and
     /// presents it. `last`: the game frame itself, which also signals the frame's fence.
     /// False when the swapchain could not give an image.

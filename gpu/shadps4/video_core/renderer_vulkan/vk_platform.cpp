@@ -24,12 +24,28 @@
 #include "video_core/renderer_vulkan/vk_platform.h"
 #include "video_core/renderer_vulkan/vk_dlss.h"
 #include "video_core/renderer_vulkan/vk_neural_rendering.h"
+#include "video_core/renderer_vulkan/vk_streamline_fg.h"
 
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
 #endif
 
 namespace Vulkan {
+
+bool RestoreNativeVulkanLoader(vk::Instance instance) {
+    const auto native = StreamlineFg::StopInterposer();
+    if (!native) {
+        return false;
+    }
+    // The instance dispatcher must be initialized where the platform's WSI
+    // functions are declared, just as in CreateInstance.
+    VULKAN_HPP_DEFAULT_DISPATCHER.init(native);
+    if (instance) {
+        VULKAN_HPP_DEFAULT_DISPATCHER.init(instance);
+    }
+    std::printf("DLSS MFG: retrying Vulkan setup through the system loader\n");
+    return true;
+}
 
 static const char* const VALIDATION_LAYER_NAME = "VK_LAYER_KHRONOS_validation";
 static const char* const CRASH_DIAGNOSTIC_LAYER_NAME = "VK_LAYER_LUNARG_crash_diagnostic";
@@ -273,8 +289,10 @@ vk::UniqueInstance CreateInstance(Frontend::WindowSystemType window_type, bool e
 #endif
 
     static vk::detail::DynamicLoader dl;
-    VULKAN_HPP_DEFAULT_DISPATCHER.init(
-        dl.getProcAddress<PFN_vkGetInstanceProcAddr>("vkGetInstanceProcAddr"));
+    const auto native = dl.getProcAddress<PFN_vkGetInstanceProcAddr>("vkGetInstanceProcAddr");
+    VULKAN_HPP_DEFAULT_DISPATCHER.init(window_type == Frontend::WindowSystemType::Headless
+                                         ? native
+                                         : StreamlineFg::Initialize(native));
 
     const auto [available_version_result, available_version] =
         VULKAN_HPP_DEFAULT_DISPATCHER.vkEnumerateInstanceVersion
@@ -435,6 +453,11 @@ vk::UniqueInstance CreateInstance(Frontend::WindowSystemType window_type, bool e
     };
 
     auto [instance_result, instance] = vk::createInstanceUnique(instance_ci_chain.get());
+    if (instance_result != vk::Result::eSuccess && RestoreNativeVulkanLoader()) {
+        auto fallback = vk::createInstanceUnique(instance_ci_chain.get());
+        instance_result = fallback.result;
+        instance = std::move(fallback.value);
+    }
     ASSERT_MSG(instance_result == vk::Result::eSuccess, "Failed to create instance: {}",
                vk::to_string(instance_result));
 

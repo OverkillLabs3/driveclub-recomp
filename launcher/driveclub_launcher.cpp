@@ -378,6 +378,7 @@ int hdr_saved = -1, hdr_paper_saved = -1, hdr_peak_saved = -1;
 void NameNativeUpscale();
 int aa_saved = 0;     // "Anti-aliasing" choice, from launcher.ini
 int fgen_saved = 0;   // "Frame generation" choice, from launcher.ini
+constexpr int kSavedFrameGeneration[]{0, 2, 6, 7};
 int mirror_saved = 0;  // "Mirror and reflection updates" choice, from launcher.ini
 int aniso_saved = 0;   // "Anisotropic filtering" choice, from launcher.ini
 std::wstring g_name = L"Player";  // in-game player name, from "name=" in launcher.ini
@@ -551,7 +552,7 @@ std::vector<std::wstring> g_bench_ran_lines;  // every setting the game reported
 // overrides (BB_FPS_LIMIT=40, ...). Only these are left alone; the launcher's own values are replaced each time.
 std::vector<std::wstring> g_user_env;
 void SnapshotUserEnv() {
-  for (const wchar_t* name : {L"BB_FPS_LIMIT", L"BB_PRESENT_MODE", L"BB_LANGUAGE", L"BB_AA_SCALE", L"BB_AA", L"BB_FRAME_GEN", L"BB_FRAME_GEN_MULTIPLIER", L"BB_FRAME_GEN_AUTO",
+  for (const wchar_t* name : {L"BB_FPS_LIMIT", L"BB_PRESENT_MODE", L"BB_LANGUAGE", L"BB_AA_SCALE", L"BB_AA", L"BB_FRAME_GEN", L"BB_FRAME_GEN_MULTIPLIER", L"BB_FRAME_GEN_AUTO", L"BB_MFG_UNLOCKER",
                              L"BB_TEXTURE_REPETITION", L"BB_GEARBOX", L"BB_BRAKE_ASSIST", L"BB_HARDCORE", L"BB_WHEEL_ASSIST"}) {
 
     if (GetEnvironmentVariableW(name, nullptr, 0) != 0) g_user_env.push_back(name);
@@ -1420,21 +1421,26 @@ void BuildModel() {
                 L"\x2022 Off: only what the game asks for.\n"
                 L"Tip: it costs very little on any graphics card.",
                 {L"Automatic", L"Off", L"2x", L"4x", L"8x", L"16x"}, {"@aniso", "", "", "", "", ""}, 0);
-  g_fgen = seg(L"Frame generation (experimental)",
-               L"Adds a generated frame between each two real ones, so motion looks 2 to 4 times as smooth.\n"
-               L"\x2022 FSR 3.1 (2x): any graphics card.\n"
-               L"\x2022 DLSS (2x): GeForce RTX 40 series or newer. DLSS (3x) and (4x): RTX 50 series.\n"
-               L"\x2022 DLSS (Auto): picks the multiplier that keeps the display's refresh rate.\n"
+  g_fgen = picker_choices(L"Frame generation (experimental)",
+               L"Generates intermediate frames during races in SDR.\n"
+               L"\x2022 DLSS (2x) requires a GeForce RTX 40 series or newer.\n"
+               L"\x2022 DLSS MFG modes appear when MFGUnlocker.dll is in the runtime folder.\n"
+               L"\x2022 The runtime can fall back to FSR 3.1 if DLSS Frame Generation is unavailable.\n"
                L"Note: it adds a little delay and can smear fast motion.\n"
                L"Tip: best when the game already runs at 45 FPS or more; use the Unlocked frame rate with it.",
-               {L"Off", L"FSR 3.1 (2x)", L"DLSS (2x)", L"DLSS (3x)", L"DLSS (4x)", L"DLSS (Auto)"}, {"@fgen", "", "", "", "", ""}, 0);
+               {L"Off", L"DLSS (2x)"}, {"@fgen", ""}, 0);
+  if (Exists(g_runtime + L"\\MFGUnlocker.dll")) {
+    auto& generation = g_c[g_fgen];
+    generation.items.insert(generation.items.end(), {L"DLSS MFG (3x)", L"DLSS MFG (4x)"});
+    generation.patches.resize(generation.items.size());
+  }
   g_reflex = seg(L"NVIDIA Reflex",
                  L"Cuts the delay between your input and the picture on GeForce graphics cards (the driver paces the game so it does not queue frames ahead). Worth turning on with frame generation, which adds a frame of delay by itself. On: lower delay. Boost: the lowest, with the graphics card kept at full clocks (uses more power). It does nothing on other graphics cards.",
                  {L"Off", L"On", L"Boost"}, {"@reflex", "", ""}, 0);
   g_fgpace = seg(L"Frame generation pacing",
                  L"How the generated frames are spaced in time. Standard spaces them from when the game's frame reaches the presenter. GPU timing (experimental) spaces them from when the graphics card finished the frame, which can feel smoother when the frame rate varies. Press Ctrl+F8 in the game to switch between them and compare.",
                  {L"Standard", L"GPU timing (experimental)"}, {"@fgpace", ""}, 0);
-  g_fgen = g_fgpace = -1;  // frame generation is not offered in this release: the rows are made, but not shown
+  g_fgpace = -1;  // Use the standard frame generation pacer.
   g_neural = toggle(L"Neural rendering (experimental)",
                     L"NVIDIA's neural rendering model touches up the picture after upscaling (style, tone and detail). Only for GeForce RTX cards, and it needs NVIDIA's own nvngx_dlssnr.dll in the game's runtime folder, which is not included and which you must be licensed to use. This row appears only when that file is there. It costs frame rate.",
                     "@neural", false);
@@ -2170,7 +2176,15 @@ void LoadSettings() {
     for (int p : g_picture) if (p >= 0) g_c[p].loaded = g_c[p].sel;
   }
   if (g_aa >= 0 && aa_saved >= 1 && aa_saved <= 2) g_c[g_aa].sel = aa_saved;
-  if (g_fgen >= 0 && fgen_saved >= 1 && fgen_saved <= 5) g_c[g_fgen].sel = fgen_saved;
+  if (g_fgen >= 0) {
+    auto& generation = g_c[g_fgen];
+    for (size_t choice = 0; choice < generation.items.size(); ++choice) {
+      if (kSavedFrameGeneration[choice] == fgen_saved) {
+        generation.sel = int(choice);
+        break;
+      }
+    }
+  }
   if (g_reflex >= 0 && reflex_saved >= 0 && reflex_saved <= 2) g_c[g_reflex].sel = reflex_saved;
   if (g_fgpace >= 0) g_c[g_fgpace].sel = fgpace_saved == 1 ? 1 : 0;
   if (g_fsrver >= 0 && fsrver_saved >= 0 && fsrver_saved <= 2) g_c[g_fsrver].sel = fsrver_saved;
@@ -2338,7 +2352,7 @@ bool SaveSettings() {
       if (c.kind == Kind::Toggle && c.patches[0] == "@triggers") triggers_saved = c.sel != 0 ? 1 : 0;
     }
     ini << "update=" << Narrow(g_folder[0].path) << "\r\nbase=" << Narrow(g_folder[1].path) << "\r\nfps=" << (fps_on ? 1 : 0)
-        << "\r\nfast=" << (fast_on ? 1 : 0) << "\r\nunlocked=" << ((g_fps >= 0 && g_c[g_fps].sel >= 3) ? g_c[g_fps].sel - 2 : 0) << "\r\nskip_gpu_check=" << (g_skip_gpu_check ? 1 : 0) << "\r\nmirror=" << (g_mirror >= 0 ? g_c[g_mirror].sel : 0) << "\r\nlanguage=" << g_lang_id << "\r\naniso=" << (g_aniso >= 0 ? g_c[g_aniso].sel : 0) << "\r\nup=" << (g_up >= 0 ? g_c[g_up].sel : 0) << "\r\nsharpness=" << (g_sharp >= 0 ? g_c[g_sharp].sel : 80) << "\r\nfps_cap=" << (g_fps_cap >= 0 && g_c[g_fps_cap].sel < g_c[g_fps_cap].max ? g_c[g_fps_cap].sel : 0) <<"\r\nhdr=" << (g_hdr >= 0 ? g_c[g_hdr].sel : 0) << "\r\nhdr_paper=" << (g_hdr_paper >= 0 ? g_c[g_hdr_paper].sel : 350) << "\r\nhdr_peak=" << (g_hdr_peak >= 0 ? g_c[g_hdr_peak].sel : 1000) << "\r\naa=" << (g_aa >= 0 ? g_c[g_aa].sel : 0) << "\r\nfgen=" << (g_fgen >= 0 ? g_c[g_fgen].sel : fgen_saved) <<"\r\nname=" << Narrow(g_name) << "\r\nprofile=" << (g_profile_row >= 0 ? g_c[g_profile_row].sel : 0) << "\r\nonline=" << (g_online_row >= 0 ? g_c[g_online_row].sel : 0) << "\r\nonline_host=" << Narrow(g_online_host) <<"\r\nfull=" << (full_on ? 1 : 0) << "\r\nskip_intro=" << ((g_skip_intro_row >= 0 && g_c[g_skip_intro_row].sel) ? 1 : 0) << "\r\nunlock_all=" << (unlock_all_on ? 1 : 0) << "\r\ndlc_unlock=" << (unlock_on ? 1 : 0) << "\r\noverlays=" << (g_allow_overlays ? 1 : 0) << "\r\nauto_play=" << (g_auto_play ? 1 : 0) << "\r\ncheck_updates=" << (g_check_updates ? 1 : 0) << "\r\ndraw_threads=" << (g_two_thread ? 1 : 0) << "\r\n";
+        << "\r\nfast=" << (fast_on ? 1 : 0) << "\r\nunlocked=" << ((g_fps >= 0 && g_c[g_fps].sel >= 3) ? g_c[g_fps].sel - 2 : 0) << "\r\nskip_gpu_check=" << (g_skip_gpu_check ? 1 : 0) << "\r\nmirror=" << (g_mirror >= 0 ? g_c[g_mirror].sel : 0) << "\r\nlanguage=" << g_lang_id << "\r\naniso=" << (g_aniso >= 0 ? g_c[g_aniso].sel : 0) << "\r\nup=" << (g_up >= 0 ? g_c[g_up].sel : 0) << "\r\nsharpness=" << (g_sharp >= 0 ? g_c[g_sharp].sel : 80) << "\r\nfps_cap=" << (g_fps_cap >= 0 && g_c[g_fps_cap].sel < g_c[g_fps_cap].max ? g_c[g_fps_cap].sel : 0) <<"\r\nhdr=" << (g_hdr >= 0 ? g_c[g_hdr].sel : 0) << "\r\nhdr_paper=" << (g_hdr_paper >= 0 ? g_c[g_hdr_paper].sel : 350) << "\r\nhdr_peak=" << (g_hdr_peak >= 0 ? g_c[g_hdr_peak].sel : 1000) << "\r\naa=" << (g_aa >= 0 ? g_c[g_aa].sel : 0) << "\r\nfgen=" << (g_fgen < 0 ? fgen_saved : kSavedFrameGeneration[g_c[g_fgen].sel]) <<"\r\nname=" << Narrow(g_name) << "\r\nprofile=" << (g_profile_row >= 0 ? g_c[g_profile_row].sel : 0) << "\r\nonline=" << (g_online_row >= 0 ? g_c[g_online_row].sel : 0) << "\r\nonline_host=" << Narrow(g_online_host) <<"\r\nfull=" << (full_on ? 1 : 0) << "\r\nskip_intro=" << ((g_skip_intro_row >= 0 && g_c[g_skip_intro_row].sel) ? 1 : 0) << "\r\nunlock_all=" << (unlock_all_on ? 1 : 0) << "\r\ndlc_unlock=" << (unlock_on ? 1 : 0) << "\r\noverlays=" << (g_allow_overlays ? 1 : 0) << "\r\nauto_play=" << (g_auto_play ? 1 : 0) << "\r\ncheck_updates=" << (g_check_updates ? 1 : 0) << "\r\ndraw_threads=" << (g_two_thread ? 1 : 0) << "\r\n";
     for (int k = 0; k < kGfxRows; ++k) {
       if (g_gfx[k] >= 0) ini << kGfxKey[k] << g_c[g_gfx[k]].sel << "\r\n";
     }
@@ -3774,11 +3788,13 @@ std::wstring StartGame(HANDLE* process = nullptr) {
     SetEnvironmentVariableW(L"BB_REFLEX", r == 0 ? L"off" : r == 1 ? L"on" : L"boost");
   }
   if (g_fgen >= 0 && !UserEnv(L"BB_FRAME_GEN")) {
-    const int f = g_c[g_fgen].sel;
-    SetEnvironmentVariableW(L"BB_FRAME_GEN", f == 0 ? L"off" : f == 1 ? L"fsr3" : L"dlss");
+    const int mode = g_c[g_fgen].sel;
+    constexpr const wchar_t* multipliers[]{nullptr, L"2", L"3", L"4"};
+    SetEnvironmentVariableW(L"BB_FRAME_GEN", mode ? L"dlss" : L"off");
     if (!UserEnv(L"BB_FRAME_GEN_MULTIPLIER"))
-      SetEnvironmentVariableW(L"BB_FRAME_GEN_MULTIPLIER", f == 2 ? L"2" : f == 3 ? L"3" : f >= 4 ? L"4" : nullptr);
-    if (f == 5 && !UserEnv(L"BB_FRAME_GEN_AUTO")) SetEnvironmentVariableW(L"BB_FRAME_GEN_AUTO", L"1");
+      SetEnvironmentVariableW(L"BB_FRAME_GEN_MULTIPLIER", multipliers[mode]);
+    if (!UserEnv(L"BB_FRAME_GEN_AUTO")) SetEnvironmentVariableW(L"BB_FRAME_GEN_AUTO", L"0");
+    if (!UserEnv(L"BB_MFG_UNLOCKER")) SetEnvironmentVariableW(L"BB_MFG_UNLOCKER", mode > 1 ? L"1" : nullptr);
   }
 
   // Disable VK_LAYER_AMD_switchable_graphics_1 (from old AMD drivers) which hangs Vulkan init on hybrid laptops

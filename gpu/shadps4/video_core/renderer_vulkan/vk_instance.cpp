@@ -19,6 +19,7 @@
 #include "video_core/renderer_vulkan/vk_reflex.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_platform.h"
+#include "video_core/renderer_vulkan/vk_streamline_fg.h"
 
 #include <vk_mem_alloc.h>
 
@@ -228,6 +229,7 @@ Instance::~Instance() {
     // an idempotent no-op before the unique Vulkan device below is destroyed.
     if (Dlss* dlss = Dlss::Get()) dlss->Shutdown();
     Reflex::Shutdown();
+    StreamlineFg::Shutdown();
     ImGui::Core::Shutdown(GetDevice());
     vmaDestroyAllocator(allocator);
 }
@@ -797,6 +799,11 @@ bool Instance::CreateDevice() {
     }
 
     auto [device_result, dev] = physical_device.createDeviceUnique(device_chain.get());
+    if (device_result != vk::Result::eSuccess && RestoreNativeVulkanLoader(*instance)) {
+        auto fallback = physical_device.createDeviceUnique(device_chain.get());
+        device_result = fallback.result;
+        dev = std::move(fallback.value);
+    }
     if (device_result != vk::Result::eSuccess) {
         LOG_CRITICAL(Render_Vulkan, "Failed to create device: {}", vk::to_string(device_result));
         NeuralRendering::DisableDevice();
@@ -805,6 +812,7 @@ bool Instance::CreateDevice() {
     device = std::move(dev);
 
     VULKAN_HPP_DEFAULT_DISPATCHER.init(*device);
+    StreamlineFg::InitializeDevice(physical_device);
     if (Dlss* dlss = Dlss::Get()) {
         dlss->Initialize(*instance, physical_device, *device);
     }

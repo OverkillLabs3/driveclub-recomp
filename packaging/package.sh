@@ -89,7 +89,7 @@ if [ ! -f "$OUT/runtime/SDL3.dll" ] || [ "$(find "$OUT/runtime" -name '*.dll' | 
   exit 1
 fi
 # DLSS frame generation: the bridge built from gpu/dlss_bridge and NVIDIA's DLSS libraries.
-cp packaging/dlss_bin/driveclub_dlss.dll packaging/dlss_bin/nvngx_dlss.dll "$OUT/runtime/"
+cp packaging/dlss_bin/{driveclub_dlss,nvngx_dlss,nvngx_dlssg}.dll "$OUT/runtime/"
 mkdir -p "$OUT/licenses"
 cp packaging/dlss/NVIDIA-DLSS-LICENSE.txt packaging/dlss/dlss_bridge-LICENSE.txt "$OUT/licenses/"
 # DLSS neural rendering: only the bridge (MIT, gpu/nr_bridge). NVIDIA's nvngx_dlssnr.dll is not shipped: the player supplies it

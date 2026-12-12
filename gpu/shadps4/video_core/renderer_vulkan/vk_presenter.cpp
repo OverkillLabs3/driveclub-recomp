@@ -28,6 +28,7 @@
 #include "bbport_settings.h"
 #include "video_core/renderer_vulkan/vk_temporal_upscaler.h"
 #include "video_core/renderer_vulkan/vk_presenter.h"
+#include "video_core/renderer_vulkan/vk_streamline_fg.h"
 #include "video_core/renderer_vulkan/vk_rasterizer.h"
 #include "video_core/renderer_vulkan/vk_reflex.h"
 #include "video_core/texture_cache/image.h"
@@ -784,12 +785,12 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
     pp_pass.Render(cmdbuf, image_view, image_size, *frame, pp_settings);
 
     // Neural rendering on the finished, display-referred frame (the UI is in it), before the HDR conversion.
-    if (!frame->is_hdr) {
+    const bool neural_changed_final_frame =
+        !frame->is_hdr &&
         neural->Record(cmdbuf, BbNeural::Present,
                        {frame->image, frame->image_view, FrameGenerator::ColorFormat, frame->width,
                         frame->height, false, false},
                        {}, false);
-    }
 
     // bbport: HDR output: the overlay over the SDR frame, then the frame and the game's picture
     // before its UI into the HDR10 image presented in its place.
@@ -867,14 +868,22 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
     } else {
         // At most the frames the display can show between two of the game's (present thread):
         // more are dropped by Mailbox, and with FIFO they would slow the game to the display.
-        const u32 count = std::min(EnsureGenerated(frame, frame_generator->WantedCount()),
-                                   frame_gen_limit.load(std::memory_order_relaxed));
+        const bool streamline = StreamlineFg::MaxGenerated() != 0;
+        const u32 count = streamline
+                              ? 0
+                              : std::min(EnsureGenerated(frame, frame_generator->WantedCount()),
+                                         frame_gen_limit.load(std::memory_order_relaxed));
         // The picture before the UI, composed like the frame (equal outside the UI).
         vk::Image hudless{};
         vk::ImageView hudless_view{};
         vk::Extent2D hudless_size{};
-        if (const auto source = frame_generator->Hudless(view_info.format, hudless_size, cpu_address);
-            count && source && hudless_size == image_size) {
+        // The UI mask compares the two images. Final-image NR changes scene pixels as well
+        // as UI pixels, so use the full frame when the pre-UI copy did not go through NR.
+        if (const auto source = neural_changed_final_frame
+                                    ? vk::ImageView{}
+                                    : frame_generator->Hudless(view_info.format, hudless_size,
+                                                               cpu_address);
+            (count || streamline) && source && hudless_size == image_size) {
             if (hudless_frame.width != frame->width || hudless_frame.height != frame->height ||
                 !hudless_frame.image) {
                 // A single image: the previous frames' commands may still read the old one.
@@ -909,10 +918,15 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
         for (u32 i = 0; i < count; ++i) {
             fg_outputs[i] = {frame->generated[i].image, frame->generated[i].view};
         }
-        frame->generated_count = frame_generator->Generate(
-            cmdbuf, frame->image, frame->image_view, fg_color_usage, hudless, hudless_view,
-            frame->width, frame->height,
-            std::span<const FrameGenerator::Output>{fg_outputs.data(), count}, cpu_address);
+        if (streamline) {
+            frame->streamline_frame = frame_generator->TagStreamline(
+                cmdbuf, hudless, hudless_view, frame->width, frame->height, cpu_address);
+        } else {
+            frame->generated_count = frame_generator->Generate(
+                cmdbuf, frame->image, frame->image_view, fg_color_usage, hudless, hudless_view,
+                frame->width, frame->height,
+                std::span<const FrameGenerator::Output>{fg_outputs.data(), count}, cpu_address);
+        }
     }
     if (frame_dump) {
         // The presented image as the swapchain blit reads it (General after the pass), and
@@ -1202,7 +1216,9 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
             }
             wait_until(start + step * shown);
         }
-        PresentImage(frame, frame->generated[shown].image, false);
+        if (!PresentImage(frame, frame->generated[shown].image, false)) {
+            break;
+        }
     }
     if (shown && !behind()) {
         wait_until(gpu_pacing ? real_target : start + step * shown);
@@ -1211,7 +1227,25 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
     if (is_game_frame && !is_reusing_frame) {
         AntiLag::Present(EmulatorSettings.GetFrameLimit());   // AMD Anti-Lag 2: the real frame reaches the display
     }
-    if (!PresentImage(frame, frame->image, true, is_game_frame && !is_reusing_frame)) {
+    const bool streamline = StreamlineFg::MaxGenerated() != 0;
+    if (streamline) {
+        // Streamline generates at vkQueuePresentKHR. The in-engine pacer stays
+        // idle and the real image is the only one we submit to the swapchain.
+        const bool matching_extent = frame->width == swapchain.GetWidth() &&
+                                     frame->height == swapchain.GetHeight();
+        StreamlineFg::BeforePresent(
+            is_game_frame && !is_reusing_frame && matching_extent ? frame->streamline_frame : nullptr,
+            frame_generator->WantedCount(), swapchain.GetWidth(), swapchain.GetHeight());
+    }
+    const bool real_submitted =
+        PresentImage(frame, frame->image, true, is_game_frame && !is_reusing_frame);
+    const u32 streamline_generated = streamline ? StreamlineFg::AfterPresent() : 0;
+    if (streamline) {
+        auto& settings = BbSettings::Get();
+        settings.frame_gen_now = int(streamline_generated);
+        settings.game_fps = float(1000.0 / game_frame_ms.load(std::memory_order_relaxed));
+    }
+    if (!real_submitted) {
         if (reflex_grouped) {
             Reflex::OnPresentEnd(frame->reflex_frame_id, true);
             reflex_grouped = false;
@@ -1227,13 +1261,15 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
     if (!is_reusing_frame && is_game_frame) {
         last_real_shown = std::chrono::steady_clock::now();   // the anchor of GPU timing pacing
     }
-    if (!is_reusing_frame && is_game_frame) {
+    if (!streamline && !is_reusing_frame && is_game_frame) {
         // The presenter's own cost: acquire, copy and vkQueuePresent for every image. The waits
         // above are the pacing, and the GPU wait is the game's render, so counting them made a
         // healthy frame look like a presenter that cannot keep up.
-        UpdateFrameGenLimit(frame_gen, std::max(0.0, std::chrono::duration<double, std::milli>(
-                                                         std::chrono::steady_clock::now() - entered)
-                                                         .count() - slept_ms - source_wait_ms));
+        const double total_ms = std::chrono::duration<double, std::milli>(
+                                    std::chrono::steady_clock::now() - entered)
+                                    .count();
+        UpdateFrameGenLimit(frame_gen && !hdr_output, shown,
+                            std::max(0.0, total_ms - slept_ms - source_wait_ms));
     }
     if (reflex_grouped) {
         Reflex::OnPresentEnd(frame->reflex_frame_id, true);
@@ -1247,13 +1283,16 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
     // The log shows whether frame generation really made frames: every 10 seconds.
     if (frame_gen && !is_reusing_frame && is_game_frame) {
         static auto window_start = std::chrono::steady_clock::now();
-        static u32 game_frames = 0, with_generated = 0;
+        static u32 game_frames = 0, with_generated = 0, presented_generated_count = 0;
         ++game_frames;
-        with_generated += frame->generated_count ? 1 : 0;
+        with_generated += frame->generated_count || streamline_generated ? 1 : 0;
+        presented_generated_count += shown + streamline_generated;
         const auto now_time = std::chrono::steady_clock::now();
         if (now_time - window_start >= std::chrono::seconds(10)) {
-            std::printf("Frame generation: %u of %u game frames got a generated frame in the last 10 s\n",
-                        with_generated, game_frames);
+            std::printf("Frame generation: %u of %u game frames had interpolation; "
+                        "%u generated images reported by the presenter in %.1f s\n",
+                        with_generated, game_frames, presented_generated_count,
+                        std::chrono::duration<double>(now_time - window_start).count());
             {
                 // GPU memory by the allocator, to tell a leak from the game's own growth (compare across lines).
                 VmaTotalStatistics totals{};
@@ -1265,7 +1304,7 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
                             frame_generator->PendingFsr3());
             }
             window_start = now_time;
-            game_frames = with_generated = 0;
+            game_frames = with_generated = presented_generated_count = 0;
         }
     }
     // bbport: BB_FPS_LOG=1: frame generation's pacing every 5 seconds.
@@ -1302,7 +1341,7 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
         static double status_worst_ms = 0.0;
         static auto status_prev = status_window;
         ++status_games;
-        status_images += 1 + shown;
+        status_images += 1 + shown + streamline_generated;
         const auto status_now = std::chrono::steady_clock::now();
         {
             const double frame_ms = std::chrono::duration<double, std::milli>(status_now - status_prev).count();
@@ -1354,7 +1393,7 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
     }
 }
 
-void Presenter::UpdateFrameGenLimit(bool wanted, double work_ms) {
+void Presenter::UpdateFrameGenLimit(bool wanted, u32 shown, double work_ms) {
     auto& settings = BbSettings::Get();
     settings.game_fps = float(1000.0 / game_frame_ms.load(std::memory_order_relaxed));
     if (!wanted) {
@@ -1459,8 +1498,11 @@ void Presenter::UpdateFrameGenLimit(bool wanted, double work_ms) {
     // display slower than measured, a GPU too slow for generation): off for a while, longer each
     // time. The pacing sleeps and the GPU wait are excluded; they are the pacer and the game, not
     // this thread failing.
-    present_busy += (work_ms / interval - present_busy) * 0.1;
-    if (before && present_busy > 0.97) {
+    // Startup, menus and camera cuts can present only a real frame. They cannot
+    // tell us whether presenting the interpolated images is too expensive.
+    const double busy = shown ? work_ms / interval : 0.0;
+    present_busy += (busy - present_busy) * 0.1;
+    if (shown && before && present_busy > 0.97) {
         frame_gen_hold_seconds =
             now - frame_gen_hold_until > std::chrono::seconds(60)
                 ? 5
@@ -1754,6 +1796,7 @@ Frame* Presenter::GetRenderFrame() {
         frame = free_queue.front();
         free_queue.pop();
     }
+    frame->streamline_frame = nullptr;
 
     const vk::Device device = instance.GetDevice();
     vk::Result result{};
