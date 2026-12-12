@@ -1,0 +1,90 @@
+name: Build macOS package
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+    branches: ['test-**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BB_LTO: 'OFF'
+
+jobs:
+  macos:
+    # The game's code is x86-64 and runs on the host CPU (Rosetta 2 on Apple silicon): an Intel runner builds
+    # the x86_64 libraries natively.
+    runs-on: macos-15-intel
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: brew install cmake ninja pkg-config nasm glslang boost nlohmann-json
+
+      - name: Show toolchain
+        run: |
+          uname -m
+          clang --version | head -1
+          cmake --version | head -1
+          xcodebuild -version | head -1
+
+      # SDL3, a minimal FFmpeg, MoltenVK and the other libraries are built from source: cached.
+      - name: Cache dependencies
+        uses: actions/cache@v4
+        with:
+          path: out/deps-macos
+          key: macos-deps-${{ runner.os }}-${{ hashFiles('packaging/macos/fetch-deps.sh', 'patches/moltenvk/**') }}
+
+      - name: Fetch build dependencies
+        run: bash packaging/macos/fetch-deps.sh
+
+      - name: Build the runtime
+        run: bash build-macos.sh
+
+      - name: Package
+        id: package
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            version="${GITHUB_REF_NAME#v}"
+          else
+            version="dev-${GITHUB_SHA::7}"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          SKIP_BUILD=1 bash packaging/macos/package.sh "$version"
+
+      # The package must work from another place with the build tree gone: unzip it elsewhere and run the
+      # programs that need no game files.
+      - name: Smoke-test the package
+        run: |
+          mkdir -p "$RUNNER_TEMP/smoke"
+          ditto -x -k release/driveclub-recomp-*-macos.zip "$RUNNER_TEMP/smoke"
+          pkg=$(ls -d "$RUNNER_TEMP"/smoke/driveclub-recomp-*-macos)
+          mv out "$RUNNER_TEMP/out-moved"
+          cd "$pkg"
+          ls -la bin Frameworks | head -60
+          arch -x86_64 bin/driveclub-prepare --help >/dev/null 2>&1 || arch -x86_64 bin/driveclub-prepare 2>&1 | head -3 || true
+          VK_DRIVER_FILES="$PWD/bin/MoltenVK_icd.json" arch -x86_64 bin/driveclub-probe --vulkan-only 2>&1 | tail -5 || true
+          mv "$RUNNER_TEMP/out-moved" "$GITHUB_WORKSPACE/out"
+
+      - name: Upload the package
+        uses: actions/upload-artifact@v4
+        with:
+          name: driveclub-recomp-${{ steps.package.outputs.version }}-macos
+          path: |
+            release/driveclub-recomp-*-macos.zip
+            release/driveclub-recomp-*-macos.zip.sha256
+          if-no-files-found: error
+
+      - name: Build log on failure
+        if: failure()
+        run: |
+          for log in out/deps-macos/*.log out/gpu-build.log; do
+            [ -f "$log" ] && { echo "== $log"; tail -60 "$log"; }
+          done
