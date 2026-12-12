@@ -59,9 +59,14 @@ static void tele_put_i(uint8_t *p, size_t at, int32_t v) { memcpy(p + at, &v, 4)
 #define TELE_TARGETS 48
 typedef struct { uintptr_t self, binding; float m[16], v[3], w[3]; uint64_t us; } tele_target_t;
 static tele_target_t tele_targets[TELE_TARGETS];
+#ifdef _WIN32
 static SRWLOCK tele_target_lock = SRWLOCK_INIT;
 static volatile LONG tele_pose_wanted;
+#else
+static volatile int tele_pose_wanted;   /* the car pose reads the game's camera targets in place: Windows only */
+#endif
 
+#ifdef _WIN32
 static bool tele_safe_read(uintptr_t at, void *out, size_t n) {
     SIZE_T got = 0;
     return at >= 0x10000 && ReadProcessMemory(GetCurrentProcess(), (const void *)at, out, n, &got) && got == n;
@@ -123,8 +128,14 @@ static void tele_pose_install(void) {
     printf("Runtime: telemetry: car pose from the camera targets\n");
 }
 
+#else
+void tele_pose_tap(void *target) { (void)target; }
+static void tele_pose_install(void) {}
+#endif
+
 /* The player's car among the targets: linked to one of the telemetry car's objects, or else by speed. */
 static struct { uintptr_t self; int link; int link_off; float pv[3]; uint64_t pus; bool have; } tele_pose_pick_state = {.self = 0, .link = -1, .link_off = -1};
+#ifdef _WIN32
 static bool tele_pose_pick(const uintptr_t objs[6], float speed, tele_target_t *out) {
     static const char *const names[6] = {"driver", "controller", "simulation", "state", "setup", "vehicle"};
     tele_target_t c[TELE_TARGETS];
@@ -183,6 +194,10 @@ static bool tele_pose_pick(const uintptr_t objs[6], float speed, tele_target_t *
     }
     return false;
 }
+
+#else
+static bool tele_pose_pick(const uintptr_t objs[6], float speed, tele_target_t *out) { (void)objs; (void)speed; (void)out; return false; }
+#endif
 
 static bool tele_udp_init(void) {
     const char *spec = getenv("BB_TELEMETRY");
