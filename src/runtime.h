@@ -128,4 +128,8 @@ const char *runtime_savedata_title(void);
 uintptr_t runtime_savedata_resolve(const char *name);
 void runtime_savedata_report(void);
 void runtime_thread_attach_host(const char *name);
+#ifdef _WIN32
+/* runtime_telemetry.inc: a camera target just updated (+0xccd600); a car's target gives its pose to the telemetry. */
+void tele_pose_tap(void *target);
+#endif
 #endif
