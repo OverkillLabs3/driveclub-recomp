@@ -129,6 +129,12 @@ static void tele_pose_install(void) {
 }
 
 #else
+#include <sys/uio.h>
+/* A read of the game's memory that fails instead of faulting (the process reading itself). */
+static bool tele_safe_read(uintptr_t at, void *out, size_t n) {
+    struct iovec local = {out, n}, remote = {(void *)at, n};
+    return at >= 0x10000 && process_vm_readv(getpid(), &local, 1, &remote, 1, 0) == (ssize_t)n;
+}
 void tele_pose_tap(void *target) { (void)target; }
 static void tele_pose_install(void) {}
 #endif
