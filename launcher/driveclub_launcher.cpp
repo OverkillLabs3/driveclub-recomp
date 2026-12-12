@@ -45,6 +45,7 @@
 #include "scene_track_names.h"
 #include "gpu_check.h"
 #include "graphics.h"
+#include "headcam.h"
 #include "prepare.h"
 #include "unlock.h"
 #include "carswitch.h"
@@ -514,6 +515,11 @@ bool IsDriveRow(const Ctl& c) { return c.patches[0].rfind("@drive", 0) == 0; }
 // Field of view, percent of the game's own: data\user\camera.ini fov=, read by the game at start; F5 and F6 change
 // it while playing and save it there (src/runtime_pad.c).
 int g_fov = -1;
+// Head camera: the cockpit head's look into corners and its weight, 0 = the game's own;
+// kept in launcher.ini as headcam_<name>=<percent>, applied to an edited copy of the game's own camera file
+// (launcher/headcam.h).
+int g_headcam[2] = {-1, -1};
+const char* const kHeadcamKey[2] = {"headcam_look=", "headcam_weight="};
 // The driving presets: the choice of each row of g_drive (0 = In-game). Sim: manual, no assists, hardcore handling;
 // Assisted: automatic, medium brake assist, wheel assist; Game Defaults: the game's own options for all.
 int g_drive_preset = -1;
@@ -1723,6 +1729,23 @@ void BuildModel() {
     g_camera_shake = int(g_c.size());
     g_c.push_back(std::move(c));
   }
+  // Head camera: the cockpit camera's head, from the game's own camera settings (launcher/headcam.h).
+  {
+    Ctl c{L"Head look", L"The driver's head turns toward where the car is going, into corners and slides. 0% is the game's own camera; lower it if the view moves too much for you.",
+          Kind::Slider, {}, {"@headcam_look"}, 0, 0};
+    c.min = 0;
+    c.max = 100;
+    g_headcam[0] = int(g_c.size());
+    g_c.push_back(std::move(c));
+  }
+  {
+    Ctl c{L"Head weight", L"Softer neck: the head sways with braking, acceleration and cornering. 0% is the game's own.",
+          Kind::Slider, {}, {"@headcam_weight"}, 0, 0};
+    c.min = 0;
+    c.max = 100;
+    g_headcam[1] = int(g_c.size());
+    g_c.push_back(std::move(c));
+  }
   // Steering wheel: Wheel Setup, then the force feedback.
   g_wheel_setup = int(g_c.size());
   g_c.push_back(Ctl{L"Controls", L"Set up your wheel, pedals, handbrake and shifter.\n"
@@ -1827,6 +1850,9 @@ void BuildModel() {
                      L"F9 / F10   anti-aliasing\n"
                      L"F12   performance overlay\n"
                      L"Page Up / Page Down   brightness (HDR brightness with HDR on)"});
+  g_cards.back().sub = kSubAssists;
+  g_cards.push_back({L"HEAD CAMERA", {g_headcam[0], g_headcam[1]}, 0, kTabDriving,
+                     L"The cockpit camera's head, from the game's own camera settings. Built from your own game files; the game folders are not modified. At 0% the game's camera is used as it is."});
   g_cards.back().sub = kSubAssists;
   g_cards.push_back({L"ASSISTS", {g_drive_preset, g_drive[0].row, g_drive[1].row, g_drive[2].row, g_drive[3].row}, 0, kTabDriving,
                      L"In-game: the game's own Options menu decides.\n"
@@ -1936,6 +1962,7 @@ bool ReadOptimizationMask(uint64_t& mask) {
 }
 void LoadSettings() {
   int texture_repetition_saved = -1;
+  int headcam_saved[2] = {-1, -1};
   g_two_thread = !PrimaryGpuIsAmd();  // the saved choice (draw_threads=) replaces it below
   for (const auto& line : ReadLines(IniPath())) {
     if (line.rfind("update=", 0) == 0) g_folder[0].path = Widen(line.substr(7));
@@ -1997,6 +2024,9 @@ void LoadSettings() {
     if (line.rfind("full=", 0) == 0) full_screen = line.substr(5) == "1";
     for (int k = 0; k < kGfxRows; ++k) {
       if (line.rfind(kGfxKey[k], 0) == 0) gfx_saved[k] = atoi(line.substr(strlen(kGfxKey[k])).c_str());
+    }
+    for (int k = 0; k < 2; ++k) {
+      if (line.rfind(kHeadcamKey[k], 0) == 0) headcam_saved[k] = atoi(line.substr(strlen(kHeadcamKey[k])).c_str());
     }
     if (line.rfind("motion_blur=", 0) == 0) motion_blur_saved = line.substr(12) == "fast" ? 1 : 0;
     if (line.rfind("unlock_all=", 0) == 0) unlock_all_cars = line.substr(11) == "1";
@@ -2130,6 +2160,10 @@ void LoadSettings() {
     }
   }
   // After the loop above, which resets every row that has no patch of its own.
+  for (int k = 0; k < 2; ++k) {
+    if (g_headcam[k] >= 0)
+      g_c[g_headcam[k]].sel = headcam_saved[k] >= 0 ? (std::clamp)(headcam_saved[k], 0, 100) : g_c[g_headcam[k]].def;
+  }
   if (g_skip_intro_row >= 0) g_c[g_skip_intro_row].sel = skip_intro_saved ? 1 : 0;
   if (g_telemetry >= 0) g_c[g_telemetry].sel = telemetry_saved == 1 ? 1 : 0;
   if (g_triggers >= 0) g_c[g_triggers].sel = triggers_saved == 1 ? 1 : 0;
@@ -2368,6 +2402,9 @@ bool SaveSettings() {
         << "\r\nbench_mode=" << g_c[g_bmode].sel << "\r\nbench_tod=" << g_c[g_btod].sel << "\r\nbench_weather=" << g_c[g_bweather].sel
         << "\r\nbench_rain=" << g_c[g_brain].sel << "\r\nbench_length=" << g_c[g_blen].sel << "\r\n";
     for (const auto& d : g_drive) if (d.row >= 0) ini << d.key << g_c[d.row].sel << "\r\n";
+    for (int k = 0; k < 2; ++k) {
+      if (g_headcam[k] >= 0) ini << kHeadcamKey[k] << g_c[g_headcam[k]].sel << "\r\n";
+    }
     // Only when moved here: the game may have saved a newer one since this window read it.
     if (g_hdr_paper >= 0 && g_c[g_hdr_paper].sel != g_c[g_hdr_paper].loaded) {
       if(!SaveIniValue(HdrIniPath(),"paper",std::to_string(g_c[g_hdr_paper].sel))) return false;
@@ -3655,6 +3692,24 @@ std::wstring StartGame(HANDLE* process = nullptr) {
     LauncherLog(problem.empty() ? std::string("faster car switching: ok") : "faster car switching: " + Narrow(problem));
     if (problem.empty()) unlock_arg += L" --mods \"" + carswitch_dir + L"\"";
   }
+  // Head camera: an edited copy of the game's own driver head camera file, from the player's archive; none at 0%.
+  std::wstring headcam_arg;
+  {
+    HeadCamChoice hc;
+    const auto pct = [](int k) { return g_headcam[k] >= 0 ? g_c[g_headcam[k]].sel : 0; };
+    hc.look = pct(0);
+    hc.weight = pct(1);
+    const std::wstring headcam_dir = g_data + L"\\headcam";
+    bool active = false;
+    const std::wstring problem = BuildHeadCam(g_folder[0].path, g_folder[1].path, headcam_dir, hc, active);
+    LauncherLog(!problem.empty() ? "head camera: " + Narrow(problem)
+                : active        ? std::string("head camera: ok")
+                                : std::string("head camera: game defaults"));
+    if (problem.empty() && active) headcam_arg = L" --mods \"" + headcam_dir + L"\"";
+    else if (!problem.empty())
+      MessageBoxW(nullptr, (L"The head camera settings could not be applied (" + problem + L"). The game starts with its own camera.").c_str(),
+                  L"DriveClub", MB_OK | MB_ICONWARNING);
+  }
   {
     const std::wstring profile_problem = SwitchProfile(SelectedProfile());
     if (!profile_problem.empty()) {
@@ -3674,7 +3729,7 @@ std::wstring StartGame(HANDLE* process = nullptr) {
   std::wstring cmd = L"\"" + exe + L"\" \"" + prep + L"\\boot-linked.bin\" --content-profile \"" + prep +
                      L"\\content.bin\" --patches \"" + prep + L"\\patches.bin\" --app0 \"" + g_folder[0].path +
                      L"\" --app0-base \"" + g_folder[1].path + L"\" --user \"" + user + L"\" --mods \"" + g_home + L"\\mods\"" +
-                     unlock_arg + graphics_arg + L" --stub-unresolved";
+                     unlock_arg + graphics_arg + headcam_arg + L" --stub-unresolved";
   SetEnvironmentVariableW(L"BB_BUTTON_PROMPTS", g_prompts >= 0 && g_c[g_prompts].sel == 1 ? L"playstation" : g_prompts >= 0 && g_c[g_prompts].sel == 2 ? L"xbox" : L"auto");
   SetEnvironmentVariableW(L"BB_XBOX_BUTTONS", g_xbox_buttons >= 0 && g_c[g_xbox_buttons].sel == 1 ? L"360" : L"one");
   SetEnvironmentVariableW(L"BB_PLAYSTATION_BUTTONS", g_ps_buttons >= 0 && g_c[g_ps_buttons].sel == 1 ? L"ps5" : L"ps4");
