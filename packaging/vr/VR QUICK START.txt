@@ -1,6 +1,11 @@
 VR QUICK START: what to set and press
 =====================================
 
+VR12 / DRIVECLUB RECOMP 0.5.0
+  Extract to a fresh folder. To keep your progress and settings, copy data\user and launcher.ini
+  from your previous install. Keep the new runtime files. The shader cache will rebuild.
+  Start with True stereo and SMAA. AFR updates each eye only once every two game frames.
+
 BEFORE PLAY
   Start Virtual Desktop / Link / SteamVR first and put the headset on. A headset that isn't on
   your head holds the game back (5-10 FPS).

@@ -49,6 +49,16 @@ void GpuProfiler::WriteTimestamp(u64 key) {
     });
 }
 
+void GpuProfiler::WriteTimestampDirect(vk::CommandBuffer cmdbuf, u64 key) {
+    if (used[slice] + 1 >= SliceQueries) {
+        return;
+    }
+    const u32 query = slice * SliceQueries + used[slice]++;
+    keys[slice].push_back(key);
+    current = key;
+    cmdbuf.writeTimestamp2(vk::PipelineStageFlagBits2::eAllCommands, *pool, query);
+}
+
 void GpuProfiler::BeginFrame() {
     // Close the frame: one more timestamp without a label.
     if (used[slice] > 0 && used[slice] < SliceQueries) {
@@ -127,6 +137,7 @@ namespace Vulkan {
 void GpuProfiler::Init(const Instance&, Scheduler&) {}
 GpuProfiler::GpuProfiler(const Instance&, Scheduler& s) : device{}, scheduler{s} {}
 void GpuProfiler::WriteTimestamp(u64) {}
+void GpuProfiler::WriteTimestampDirect(vk::CommandBuffer, u64) {}
 void GpuProfiler::BeginFrame() {}
 void GpuProfiler::Collect(u32) {}
 void GpuProfiler::Print() {}

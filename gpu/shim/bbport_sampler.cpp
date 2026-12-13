@@ -1,10 +1,17 @@
 #include "bbport_diagnostics.h"
+#include "bbport_ivy_isa.h"
 // Performance aid: with BB_PROFILE=1 the busiest threads are sampled about every millisecond and the
 // most frequent code locations are written to the log every 10 seconds, as module + offset (the
 // offsets of DriveClubGame.exe can be looked up with a symbolizer on an unstripped build).
 #ifdef _WIN32
 #include <windows.h>
 #include <tlhelp32.h>
+#include <cstdint>
+
+extern "C" {
+extern uintptr_t runtime_image_base;
+extern uint64_t runtime_image_size;
+}
 
 #include <algorithm>
 #include <array>
@@ -40,6 +47,15 @@ std::uint64_t CpuTime(HANDLE h) {
 }
 
 std::string Where(std::uintptr_t rip, std::uintptr_t exe_base) {
+    if (runtime_image_base && rip >= runtime_image_base && rip - runtime_image_base < runtime_image_size) {
+        char out[64];
+        std::snprintf(out, sizeof(out), "guest+0x%llx",
+                      static_cast<unsigned long long>(rip - runtime_image_base));
+        return out;
+    }
+    if (bbgpu_ivy_in_trampoline(rip)) {
+        return "ivy_tramp";
+    }
     HMODULE module{};
     if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                             reinterpret_cast<LPCWSTR>(rip), &module) || !module) {
@@ -123,7 +139,7 @@ void Run() {
             CloseHandle(snap);
             std::sort(load.rbegin(), load.rend());
             busy.clear();
-            for (std::size_t i = 0; i < load.size() && i < 4; ++i) {
+            for (std::size_t i = 0; i < load.size() && i < 6; ++i) {
                 if (load[i].first > 1000000) {  // over 10 ms of CPU in the last second
                     busy.push_back(load[i].second);
                 }
@@ -184,7 +200,7 @@ void Run() {
                 }
             }
             std::sort(order.rbegin(), order.rend());
-            for (std::size_t n = 0; n < order.size() && n < 3; ++n) {
+            for (std::size_t n = 0; n < order.size() && n < 6; ++n) {
                 auto& t = threads[order[n].second];
                 // Group by location, 64-byte buckets, so one function shows as a few lines.
                 std::map<std::string, std::uint32_t> by_place;

@@ -68,9 +68,14 @@ struct Frame {
         VmaAllocation allocation{};
         vk::Image image{};
         vk::ImageView view{};
+        VmaAllocation hdr_allocation{};
+        vk::Image hdr_image{};
+        vk::ImageView hdr_view{};
+        bool hdr_ready{false};
     };
     std::array<Generated, FrameGenerator::MaxGenerated> generated{};
     u32 generated_count{};
+    const sl::FrameToken* streamline_frame{};
 };
 
 enum SchedulerType {
@@ -141,6 +146,15 @@ public:
     Frame* PrepareLastFrame();
 
 private:
+    // bbport: BB_SHOT_DIR screenshots (vk_presenter.cpp, TakeShotRequest).
+    std::string shot_path;
+    VkBuffer shot_buffer{};
+    VmaAllocation shot_allocation{};
+    void* shot_mapped{};
+    u32 shot_width{};
+    u32 shot_height{};
+
+private:
     Frame* GetRenderFrame();
 
     void RecreateFrame(Frame* frame, u32 width, u32 height);
@@ -148,12 +162,13 @@ private:
     /// when missing; the others are freed. Returns how many there are.
     u32 EnsureGenerated(Frame* frame, u32 count);
     void DestroyGenerated(Frame* frame, u32 from = 0);
+    void ConvertGeneratedToHdr(vk::CommandBuffer cmdbuf, Frame* frame, u64 cpu_address);
     /// bbport: frame generation is off (or the output HDR): its memory is freed.
     void ReleaseFrameGen(Frame* frame);
     /// bbport: present thread, after a game frame: how many generated frames the display can
     /// show per game frame (frame_gen_limit). `work_ms`: what presentation itself cost, with the
     /// pacing sleeps and the wait for the source on the GPU left out.
-    void UpdateFrameGenLimit(bool wanted, double present_ms);
+    void UpdateFrameGenLimit(bool wanted, u32 shown, double present_ms);
     /// bbport: blits `image` (General layout) into a swapchain image with the overlay and
     /// presents it. `last`: the game frame itself, which also signals the frame's fence.
     /// False when the swapchain could not give an image.

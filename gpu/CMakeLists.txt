@@ -3,6 +3,8 @@
 cmake_minimum_required(VERSION 3.24)
 project(bbgpu LANGUAGES C CXX)
 option(BB_DIAGNOSTICS "Build capture, profiling and trace support" OFF)
+set(BB_STREAMLINE_SDK "$ENV{BB_STREAMLINE_SDK}" CACHE PATH
+    "Optional NVIDIA Streamline SDK for MFG Unlocker on RTX 20/30")
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
@@ -11,6 +13,12 @@ if (NOT CMAKE_BUILD_TYPE)
 endif()
 # Frame pointers keep the loader's thread dumps (watchdog, SIGUSR2 sampling) walkable.
 add_compile_options(-fno-omit-frame-pointer)
+# Apple's libc++ keeps std::jthread and std::stop_token behind this flag.
+if (APPLE)
+    add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-fexperimental-library>)
+    # Room for package.sh to rewrite library names and rpaths.
+    add_link_options(-fexperimental-library -Wl,-headerpad_max_install_names)
+endif()
 
 # bbport: link-time optimization (BB_LTO, default on) and profile-guided optimization
 # (BB_PGO: off, generate = instrumented build writing into BB_PGO_DIR, use = build with that
@@ -69,7 +77,7 @@ endif()
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(XXHASH REQUIRED IMPORTED_TARGET libxxhash)
 pkg_check_modules(SDL3 REQUIRED IMPORTED_TARGET sdl3)
-if (NOT WIN32)
+if (NOT WIN32 AND NOT APPLE)
     pkg_check_modules(X11 REQUIRED IMPORTED_TARGET x11)
 endif()
 find_package(miniz QUIET)
@@ -144,6 +152,7 @@ add_host_shader(vr_smaa.comp vr_smaa_weights_comp SMAA_PASS=1)
 add_host_shader(vr_smaa.comp vr_smaa_blend_comp SMAA_PASS=2)
 add_host_shader(vr_glow.comp vr_glow_comp)
 add_host_shader(taa_sharpen.comp drive_aa_sharpen_comp HALF_INPUT=1)
+add_host_shader(taa_sharpen.comp drive_aa_sharpen_hdr11_comp HALF_INPUT=1 HDR11_OUTPUT=1)
 add_host_shader(upscale_merge.comp upscale_merge_comp)
 add_host_shader(upscale_reactive.comp upscale_reactive_comp)
 add_host_shader(neural_prepare.comp neural_prepare_comp)
@@ -236,11 +245,17 @@ target_compile_definitions(bbnet PRIVATE CPPHTTPLIB_OPENSSL_SUPPORT CPPHTTPLIB_Z
 target_link_libraries(bbnet PRIVATE OpenSSL::SSL OpenSSL::Crypto ZLIB::ZLIB)
 # libScePngDec (bbnet/png_dec.cpp): the game decodes downloaded pictures (avatars) with it.
 find_package(PNG REQUIRED)
-target_sources(bbnet PRIVATE bbnet/png_dec.cpp)
+target_sources(bbnet PRIVATE bbnet/png_dec.cpp shadps4/core/libraries/libpng/pngenc.cpp)
 target_link_libraries(bbnet PRIVATE PNG::PNG)
 if (WIN32)
     target_sources(bbnet PRIVATE third_party/wepoll/wepoll.c)
     target_include_directories(bbnet PRIVATE third_party/wepoll)
+elseif (APPLE)
+    # epoll over kqueue, as shadPS4 does on macOS (packaging/macos/fetch-deps.sh).
+    find_package(epoll-shim REQUIRED)
+    target_link_libraries(bbnet PRIVATE epoll-shim::epoll-shim)
+    target_compile_options(bbnet PRIVATE
+        $<$<COMPILE_LANGUAGE:CXX>:-include ${CMAKE_CURRENT_SOURCE_DIR}/shim/bb_macos_compat.h>)
 endif()
 # UPnP port mapping (net_upnp.h). Windows links the static MSYS2 package; Linux the shared one.
 find_path(MINIUPNPC_INCLUDE miniupnpc.h PATH_SUFFIXES miniupnpc REQUIRED)
@@ -280,7 +295,7 @@ target_compile_definitions(bbgpu PRIVATE BOOST_ASIO_STANDALONE NDEBUG)
 target_compile_definitions(bbgpu PRIVATE BB_DIAGNOSTICS=$<BOOL:${BB_DIAGNOSTICS}>)
 target_compile_options(bbgpu PRIVATE -Wno-deprecated-declarations -Wno-missing-field-initializers)
 # Runtime symbols (runtime_memory_*, runtime_process_*) resolve against DriveClubGame.
-if (NOT WIN32)
+if (NOT WIN32 AND NOT APPLE) # macOS: -undefined dynamic_lookup, below
     target_link_options(bbgpu PRIVATE -Wl,--allow-shlib-undefined)
 endif()
 target_link_libraries(bbgpu PRIVATE ffx-vulkan::portable ffx-vulkan::fsr4-v07-vulkan
@@ -293,6 +308,23 @@ if (WIN32)
     target_compile_definitions(bbgpu PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN)
     target_compile_options(bbgpu PRIVATE -include ${CMAKE_CURRENT_SOURCE_DIR}/shim/bb_win_compat.h)
     target_link_libraries(bbgpu PUBLIC Vulkan::Vulkan ws2_32 bcrypt ntdll synchronization winmm)
+    if (BB_STREAMLINE_SDK)
+        if (NOT EXISTS "${BB_STREAMLINE_SDK}/include/sl_dlss_g.h")
+            message(FATAL_ERROR "BB_STREAMLINE_SDK must point to an unpacked NVIDIA Streamline SDK")
+        endif()
+        # The Streamline 2.14.16 PCL header needs its C++20 compatibility path.
+        set_source_files_properties(shadps4/video_core/renderer_vulkan/vk_streamline_fg.cpp
+            PROPERTIES INCLUDE_DIRECTORIES "${BB_STREAMLINE_SDK}/include"
+                       COMPILE_DEFINITIONS BB_STREAMLINE_FG
+                       COMPILE_OPTIONS -std=gnu++20)
+    endif()
+elseif (APPLE)
+    target_compile_options(bbgpu PRIVATE
+        $<$<COMPILE_LANGUAGE:CXX>:-include ${CMAKE_CURRENT_SOURCE_DIR}/shim/bb_macos_compat.h>)
+    # macOS: the Khronos loader over MoltenVK. The runtime's exports (runtime_*) are resolved
+    # from the executable at load time, as an ELF shared library does on Linux.
+    target_link_libraries(bbgpu PUBLIC Vulkan::Vulkan)
+    target_link_options(bbgpu PRIVATE -undefined dynamic_lookup)
 else()
     # The Vulkan loader is the host's; recording it as a dependency keeps libbbgpu loadable
     # when the executable is linked with --as-needed.
@@ -301,7 +333,7 @@ endif()
 
 # The SRT walker's x86-64 code generator (Xbyak, vendored). Other hosts (aarch64) interpret the walker
 # instead (shader_recompiler/ir/passes/flatten_extended_userdata_pass.cpp).
-if (WIN32 OR CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
+if (WIN32 OR CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" OR CMAKE_OSX_ARCHITECTURES STREQUAL "x86_64")
     target_include_directories(bbgpu PRIVATE third_party/xbyak)
 endif()
 
@@ -312,8 +344,8 @@ if (WIN32)
     file(GLOB BB_RUNTIME CONFIGURE_DEPENDS ../src/runtime*.c)
     file(GLOB BB_ATRAC9 CONFIGURE_DEPENDS ../third_party/LibAtrac9/C/src/*.c)
     add_library(atrac9 STATIC ${BB_ATRAC9})
-    target_compile_options(atrac9 PRIVATE -w)
-    set_target_properties(atrac9 PROPERTIES C_STANDARD 99 INTERPROCEDURAL_OPTIMIZATION OFF)
+    target_compile_options(atrac9 PRIVATE -w -O3 -fno-math-errno -fno-trapping-math)
+    set_target_properties(atrac9 PROPERTIES C_STANDARD 99)
     add_executable(DriveClubGame ../src/probe.c ${BB_RUNTIME} ../src/compat_win.c ../src/vulkan_smoke.c
         ../packaging/windows/DriveClubGame.rc)
     set_target_properties(DriveClubGame PROPERTIES C_STANDARD 11 C_EXTENSIONS OFF)

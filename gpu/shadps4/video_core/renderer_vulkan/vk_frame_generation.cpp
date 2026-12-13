@@ -21,6 +21,7 @@
 #include "video_core/renderer_vulkan/vk_dlss.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_scheduler.h"
+#include "video_core/renderer_vulkan/vk_streamline_fg.h"
 #include "video_core/renderer_vulkan/vk_shader_util.h"
 
 namespace Vulkan {
@@ -48,6 +49,9 @@ constexpr vk::ImageUsageFlags InputUsage =
 constexpr std::array<int, 3> kCarRadius{12, 2, 2};
 
 int DlssMaxCount() {
+    if (const u32 count = StreamlineFg::MaxGenerated()) {
+        return int(count);
+    }
     const Dlss* dlss = Dlss::Get();
     return dlss ? dlss->FrameGenMaxCount() : 0;
 }
@@ -678,7 +682,7 @@ vk::ImageView FrameGenerator::Hudless(vk::Format format, vk::Extent2D& size, u64
     if (!active || !active->hudless_captured || !active->hudless_image) {
         return {};
     }
-    size = {active->hudless_width, active->hudless_height};
+    size = vk::Extent2D{active->hudless_width, active->hudless_height};
     format = HudlessViewFormat(active->hudless_format, format);
     for (const auto& view : active->hudless_views) {
         if (view.format == format) {
@@ -924,6 +928,44 @@ void FrameGenerator::ComposeUi(vk::CommandBuffer cmdbuf, vk::ImageView color,
     cmdbuf.dispatch((width + 7) / 8, (height + 7) / 8, 1);
 }
 
+
+const sl::FrameToken* FrameGenerator::TagStreamline(vk::CommandBuffer cmdbuf, vk::Image hudless,
+                                                    vk::ImageView hudless_view, u32 width,
+                                                    u32 height, u64 address) {
+    active = FindCapture(address);
+    if (!active) {
+        reset = true;
+        return nullptr;
+    }
+    active->captured = false;
+    active->hudless_captured = false;
+    if (!active->capture_camera.has_matrices) {
+        reset = true;
+        return nullptr;
+    }
+    const vk::MemoryBarrier2 ready{
+        .srcStageMask = vk::PipelineStageFlagBits2::eAllCommands,
+        .srcAccessMask = vk::AccessFlagBits2::eMemoryWrite,
+        .dstStageMask = vk::PipelineStageFlagBits2::eAllCommands,
+        .dstAccessMask = vk::AccessFlagBits2::eTransferRead | vk::AccessFlagBits2::eShaderRead,
+    };
+    cmdbuf.pipelineBarrier2({.memoryBarrierCount = 1, .pMemoryBarriers = &ready});
+    constexpr auto color_usage = vk::ImageUsageFlagBits::eColorAttachment |
+                                 vk::ImageUsageFlagBits::eSampled |
+                                 vk::ImageUsageFlagBits::eTransferSrc |
+                                 vk::ImageUsageFlagBits::eTransferDst;
+    const auto* token = StreamlineFg::TagFrame(
+        cmdbuf,
+        {active->depth_image, *active->depth_view, vk::Format::eR32Sfloat, InputUsage,
+         active->input_width, active->input_height},
+        {active->motion_image, *active->motion_view, vk::Format::eR16G16Sfloat, InputUsage,
+         active->input_width, active->input_height},
+        {hudless, hudless_view, ColorFormat, color_usage, width, height}, active->capture_camera,
+        active->capture_jitter, depth_inverted, reset || bool(hudless) != last_hudless);
+    reset = !token;
+    last_hudless = bool(hudless);
+    return token;
+}
 
 u32 FrameGenerator::Generate(vk::CommandBuffer cmdbuf, vk::Image color, vk::ImageView color_view,
                              vk::ImageUsageFlags color_usage, vk::Image hudless,

@@ -144,6 +144,12 @@ public:
         return vk12_features.shaderInt8;
     }
 
+    /// Returns true if VK_EXT_robustness2 nullDescriptor is enabled: a descriptor or vertex
+    /// buffer may be VK_NULL_HANDLE. Otherwise NullResources stands in.
+    bool IsNullDescriptorSupported() const {
+        return null_descriptor;
+    }
+
     /// Returns true if VK_KHR_maintenance8 is supported
     bool IsMaintenance8Supported() const {
         return maintenance_8;
@@ -212,8 +218,11 @@ public:
     }
 
     /// Returns true when VK_KHR_fragment_shader_barycentric is supported.
+    /// bbport: not on MoltenVK, which advertises it but cannot translate PerVertexKHR inputs to
+    /// MSL: those fragment shaders fail to compile. The recompiler's fallback (no barycentrics,
+    /// as on Pascal) is used there.
     bool IsFragmentShaderBarycentricSupported() const {
-        return fragment_shader_barycentric;
+        return fragment_shader_barycentric && driver_id != vk::DriverId::eMoltenvk;
     }
 
     /// Returns true when VK_AMD_shader_explicit_vertex_parameter is supported.
@@ -325,6 +334,15 @@ public:
     /// Returns true if VK_AMD_mixed_attachment_samples is supported
     bool IsMixedAnySamplesSupported() const {
         return amd_mixed_attachment_samples;
+    }
+
+    /// Returns true if VK_EXT_sample_locations is enabled (and supports the requested sample count).
+    bool IsSampleLocationsEnabled() const {
+        return sample_locations;
+    }
+
+    bool IsSampleLocationsSupported(vk::SampleCountFlagBits samples) const {
+        return sample_locations && bool(sample_locations_props.sampleLocationSampleCounts & samples);
     }
 
     /// Returns true when geometry shaders are supported by the device
@@ -460,7 +478,12 @@ public:
 
     /// Returns the maximum number of push descriptors.
     u32 MaxPushDescriptors() const {
-        return push_descriptor_props.maxPushDescriptors;
+        // bbport: BB_PUSH_DESCRIPTORS=0 binds descriptor sets instead (written on the draw thread).
+        static const bool off = [] {
+            const char* env = std::getenv("BB_PUSH_DESCRIPTORS");
+            return env && env[0] == '0';
+        }();
+        return off ? 0u : push_descriptor_props.maxPushDescriptors;
     }
 
     /// Returns the maximum size of a single VkDeviceMemory
@@ -594,6 +617,7 @@ private:
     vk::PhysicalDeviceVulkan12Properties vk12_props;
     vk::PhysicalDeviceVulkan13Properties vk13_props;
     vk::PhysicalDevicePushDescriptorPropertiesKHR push_descriptor_props;
+    vk::PhysicalDeviceSampleLocationsPropertiesEXT sample_locations_props;
     vk::PhysicalDeviceFeatures features;
     vk::PhysicalDeviceVulkan12Features vk12_features;
     vk::PhysicalDeviceVulkan13Features vk13_features;
@@ -619,6 +643,8 @@ private:
     TracyVkCtx profiler_context{};
     u32 queue_family_index{0};
     bool custom_border_color{};
+    bool robust_buffer_access2{};
+    bool null_descriptor{};
     bool fragment_shader_barycentric{};
     bool amd_shader_explicit_vertex_parameter{};
     bool depth_clip_control{};
@@ -637,6 +663,7 @@ private:
     bool amd_shader_trinary_minmax{};
     bool nv_framebuffer_mixed_samples{};
     bool amd_mixed_attachment_samples{};
+    bool sample_locations{};
     bool shader_atomic_float{};
     bool shader_atomic_float2{};
     bool workgroup_memory_explicit_layout{};

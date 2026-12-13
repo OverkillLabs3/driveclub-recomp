@@ -649,7 +649,7 @@ void BufferCache::RecordReadback(Readback& job) {
             }
             // GPU-modified bytes on the fault's own 4 KB page: their total, and the closest one.
             const VAddr page = Common::AlignDown(job.fault, 4096);
-            const VAddr a = std::max(lo, page), e = std::min(lo + copy.size, page + 4096);
+            const VAddr a = std::max<VAddr>(lo, page), e = std::min<VAddr>(lo + copy.size, page + 4096);
             if (a < e) {
                 job.page_gpu_bytes += e - a;
             }
@@ -1303,7 +1303,15 @@ std::pair<const Buffer*, u64> BufferCache::ObtainBuffer(VAddr device_addr, u32 s
         NoteHotUse(device_addr, size);
     }
     // For read-only buffers use device local stream buffer to reduce renderpass breaks.
-    if (!is_written && size <= STREAM_THRESHOLD && !IsRegionGpuModified(device_addr, size)) {
+    // bbport: BB_STREAM_THRESHOLD (bytes, default 0; 16384 is shadPS4's) is the largest read-only range copied into
+    // the stream buffer on every use. Larger ranges (all of them with 0) go through the page-tracked arena and are
+    // uploaded only when the guest wrote them. In DriveClub races about 4,000 such copies a frame (~10 MB) were
+    // made, and 99.8% of their bytes had not changed since the previous copy.
+    static const u64 stream_threshold = [] {
+        const char* env = std::getenv("BB_STREAM_THRESHOLD");
+        return env ? std::min<u64>(std::strtoull(env, nullptr, 10), STREAM_THRESHOLD) : u64{0};
+    }();
+    if (!is_written && size <= stream_threshold && !IsRegionGpuModified(device_addr, size)) {
         if (stats) {
             auto& region = Stats().regions[RegionKey(device_addr)];
             ++region.stream_count;
@@ -1373,7 +1381,7 @@ std::pair<const Buffer*, u64> BufferCache::ObtainBufferForImage(VAddr device_add
             if (staging.size < Chunk) {
                 SmallGuestCopy(item);
             } else {
-                BbCopy::Async([item] { item.run(item); });
+                BbCopy::AsyncItem(item);
             }
         }
         return {staging.buffer, staging.offset};
@@ -1477,8 +1485,9 @@ const Buffer* BufferCache::GetArena(u64 first_block, u64 last_block) {
     const u64 end_block = (first_addr + total_size) >> block_shift;
     auto* new_arena = &arenas.emplace_back(instance, first_addr, total_size, MemoryType::Sparse);
     GuardWholeArena(new_arena);
-    auto* bind = BindsForArena(new_arena);
-    resident_ranges.ForEachInRange(base_block, end_block, [&](const Backing& backing) {
+    // Shadowed arenas alias the same host memory: the new one already holds what the old ones did.
+    auto* bind = host_shadow_arenas ? nullptr : BindsForArena(new_arena);
+    if (bind) resident_ranges.ForEachInRange(base_block, end_block, [&](const Backing& backing) {
         const u64 start = std::max(base_block, backing.start);
         const u64 end = std::min(end_block, backing.end);
         bind->binds.push_back(vk::SparseMemoryBind{
@@ -1501,6 +1510,17 @@ const Buffer* BufferCache::GetArena(u64 first_block, u64 last_block) {
 }
 
 void BufferCache::EnsureResident(const Buffer* arena, u64 first_block, u64 last_block) {
+    // Fast path for 1-2 block arena lookups (95%+ of binds): resident_ranges only grows.
+    if (first_block == last_block) {
+        if (resident_block_cache[first_block & 511] == first_block + 1) [[likely]] {
+            return;
+        }
+    } else if (last_block == first_block + 1) {
+        if (resident_block_cache[first_block & 511] == first_block + 1 &&
+            resident_block_cache[last_block & 511] == last_block + 1) [[likely]] {
+            return;
+        }
+    }
     u32 resident_blocks{};
     IntervalList bind_ranges;
     resident_ranges.ForEachGap(first_block, last_block + 1, [&](u64 start, u64 end) {
@@ -1509,9 +1529,43 @@ void BufferCache::EnsureResident(const Buffer* arena, u64 first_block, u64 last_
     });
 
     if (bind_ranges.Empty()) {
+        resident_block_cache[first_block & 511] = first_block + 1;
+        if (last_block == first_block + 1) {
+            resident_block_cache[last_block & 511] = last_block + 1;
+        }
         return;
     }
     BbStats::Timer timer{BbStats::t_resident};
+
+    if (host_shadow_arenas) {
+        // The arenas are bound to the shadow already: residency is bookkeeping. A backing's
+        // offset is its first block, so base + (offset << block_shift) is the guest address's
+        // shadow, whichever arena reads it.
+        const auto staging =
+            staging_pool.Request(resident_blocks * sizeof(vk::DeviceAddress), MemoryType::HostUncached);
+        auto* bda_addrs = reinterpret_cast<vk::DeviceAddress*>(staging.mapped);
+        u64 offset = staging.offset;
+        boost::container::small_vector<vk::BufferCopy, 8> copies;
+        for (const auto& range : bind_ranges) {
+            Backing backing;
+            backing.start = range.start;
+            backing.end = range.end;
+            backing.memory = vk::DeviceMemory{};
+            backing.offset = range.start;
+            backing.base = HostShadow();
+            resident_ranges.Add(backing);
+            const u64 resource_offset = (range.start << block_shift) - arena->cpu_addr;
+            for (u64 block = 0; block < ((range.end - range.start) << block_shift); block += block_size) {
+                *(bda_addrs++) = arena->BufferDeviceAddress() + resource_offset + block;
+            }
+            const u64 copy_size = (range.end - range.start) * sizeof(vk::DeviceAddress);
+            copies.emplace_back(offset, range.start * sizeof(vk::DeviceAddress), copy_size);
+            offset += copy_size;
+        }
+        staging.Flush();
+        runtime.CopyBuffer(staging.buffer, bda_pagetable_buffer.get(), copies);
+        return;
+    }
 
     // Shaders reach the arenas by raw device address, so the memory behind them has to be allocated with the
     // device address flag. Without it a driver is free to keep that memory out of its address space, and AMD
@@ -1811,6 +1865,10 @@ bool BufferCache::SynchronizeMemoryFromImage(const Buffer* arena, VAddr device_a
 
 void BufferCache::SubmitPendingArenaBinds(Vulkan::SubmitInfo& info) {
     if (pending_binds.empty()) {
+        return;
+    }
+    if (host_shadow_arenas) {
+        pending_binds.clear(); // nothing is sparse
         return;
     }
 

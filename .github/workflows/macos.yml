@@ -1,0 +1,128 @@
+name: Build macOS package
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+    branches: ['test-**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BB_LTO: 'OFF'
+
+jobs:
+  macos:
+    # The game's code is x86-64 and runs on the host CPU (Rosetta 2 on Apple silicon): an Intel runner builds
+    # the x86_64 libraries natively.
+    runs-on: macos-15-intel
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+
+      # The runner already has cmake, ninja and pkg-config. Homebrew has no prebuilt glslang or Boost for Intel
+      # Macs and spends an hour compiling them, so only the two bottled packages come from it.
+      - name: Install build tools
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_UPGRADE: 1
+        run: brew install nasm nlohmann-json
+
+      - name: Cache glslang and the Boost headers
+        uses: actions/cache@v4
+        with:
+          path: out/tools
+          key: macos-tools-glslang-16.7.0-boost-1.92.0
+
+      - name: Fetch glslang and the Boost headers
+        run: |
+          if [ ! -x out/tools/glslang/bin/glslang ]; then
+            git clone -q --depth 1 -b 16.7.0 https://github.com/KhronosGroup/glslang.git "$RUNNER_TEMP/glslang"
+            cmake -S "$RUNNER_TEMP/glslang" -B "$RUNNER_TEMP/glslang-build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+              -DENABLE_OPT=OFF -DGLSLANG_TESTS=OFF -DCMAKE_INSTALL_PREFIX="$PWD/out/tools/glslang" >/dev/null
+            cmake --build "$RUNNER_TEMP/glslang-build" --target install >/dev/null
+          fi
+          if [ ! -f out/tools/boost/version.hpp ]; then
+            curl -sfL -o "$RUNNER_TEMP/boost.tar.gz" https://archives.boost.io/release/1.92.0/source/boost_1_92_0.tar.gz
+            echo "c4a3b310ddd2472416e091067166b0713be97c63f38c212c484ada022fd296ce  $RUNNER_TEMP/boost.tar.gz" | shasum -a 256 -c -
+            mkdir -p out/tools
+            tar -xzf "$RUNNER_TEMP/boost.tar.gz" -C out/tools --strip-components=1 boost_1_92_0/boost
+          fi
+          ln -sfn "$PWD/out/tools/boost" "$(brew --prefix)/include/boost"
+          echo "$PWD/out/tools/glslang/bin" >> "$GITHUB_PATH"
+
+      - name: Show toolchain
+        run: |
+          uname -m
+          clang --version | head -1
+          cmake --version | head -1
+          xcodebuild -version | head -1
+
+      # SDL3, a minimal FFmpeg, MoltenVK and the other libraries are built from source: cached.
+      - name: Cache dependencies
+        id: deps
+        uses: actions/cache/restore@v4
+        with:
+          path: out/deps-macos
+          key: macos-deps-${{ runner.os }}-${{ hashFiles('packaging/macos/fetch-deps.sh', 'patches/moltenvk/**') }}
+
+      - name: Fetch build dependencies
+        run: bash packaging/macos/fetch-deps.sh
+
+      # Saved now, so a later failing step does not rebuild them next time.
+      - name: Save dependencies
+        if: steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: out/deps-macos
+          key: ${{ steps.deps.outputs.cache-primary-key }}
+
+      - name: Build the runtime
+        run: bash build-macos.sh
+
+      - name: Package
+        id: package
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            version="${GITHUB_REF_NAME#v}"
+          else
+            version="dev-${GITHUB_SHA::7}"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          SKIP_BUILD=1 bash packaging/macos/package.sh "$version"
+
+      # The app must work from another place with the build tree gone: copy it out of the image and run the
+      # programs that need no game files.
+      - name: Smoke-test the app
+        run: |
+          hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/dmg" release/driveclub-recomp-*-macos.dmg
+          ditto "$RUNNER_TEMP/dmg/DriveClub.app" "$RUNNER_TEMP/smoke/DriveClub.app"
+          hdiutil detach "$RUNNER_TEMP/dmg"
+          app="$RUNNER_TEMP/smoke/DriveClub.app"
+          codesign --verify --deep --strict "$app"
+          mv out "$RUNNER_TEMP/out-moved"
+          res="$app/Contents/Resources"
+          "$app/Contents/MacOS/DriveClub" --version
+          VK_DRIVER_FILES="$res/usr/bin/MoltenVK_icd.json" arch -x86_64 "$res/usr/bin/driveclub-probe" --vulkan-only 2>&1 | tail -5 || true
+          mv "$RUNNER_TEMP/out-moved" "$GITHUB_WORKSPACE/out"
+
+      - name: Upload the package
+        uses: actions/upload-artifact@v4
+        with:
+          name: driveclub-recomp-${{ steps.package.outputs.version }}-macos
+          path: |
+            release/driveclub-recomp-*-macos.dmg
+            release/driveclub-recomp-*-macos.dmg.sha256
+          if-no-files-found: error
+
+      - name: Build log on failure
+        if: failure()
+        run: |
+          for log in out/deps-macos/*.log out/gpu-build.log; do
+            [ -f "$log" ] && { echo "== $log"; tail -60 "$log"; }
+          done

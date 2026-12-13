@@ -18,8 +18,10 @@
 #include "ffx_vk_portable.h"
 #include "video_core/host_shaders/drive_aa_copy_comp.h"
 #include "video_core/host_shaders/drive_aa_sharpen_comp.h"
+#include "video_core/host_shaders/drive_aa_sharpen_hdr11_comp.h"
 #include "video_core/host_shaders/dc_motion_comp.h"
 #include "video_core/renderer_vulkan/vk_dlss.h"
+#include "video_core/renderer_vulkan/vk_gpu_profiler.h"
 #include "bbport_vr.h"
 #include "bbport_neural_settings.h"
 #include "video_core/renderer_vulkan/vk_drive_motion.h"
@@ -620,7 +622,17 @@ void DriveAA::CreatePipeline() {
             }));
     device.destroyShaderModule(sharpen_module);
 
-    const std::array<vk::DescriptorSetLayoutBinding, 7> dc_bindings = {{
+    const auto sharpen_hdr11_module = CompileSPV(DRIVE_AA_SHARPEN_HDR11_COMP, device);
+    sharpen_hdr11_pipeline = Check(device.createComputePipelineUnique(
+        {}, vk::ComputePipelineCreateInfo{
+                .stage = {.stage = vk::ShaderStageFlagBits::eCompute,
+                          .module = sharpen_hdr11_module,
+                          .pName = "main"},
+                .layout = *sharpen_pipeline_layout,
+            }));
+    device.destroyShaderModule(sharpen_hdr11_module);
+
+    const std::array<vk::DescriptorSetLayoutBinding, 6> dc_bindings = {{
         {.binding = 0,
          .descriptorType = vk::DescriptorType::eStorageBuffer,
          .descriptorCount = 1,
@@ -642,10 +654,6 @@ void DriveAA::CreatePipeline() {
          .descriptorCount = 1,
          .stageFlags = vk::ShaderStageFlagBits::eCompute},
         {.binding = 5,
-         .descriptorType = vk::DescriptorType::eStorageImage,
-         .descriptorCount = 1,
-         .stageFlags = vk::ShaderStageFlagBits::eCompute},
-        {.binding = 6,
          .descriptorType = vk::DescriptorType::eStorageImage,
          .descriptorCount = 1,
          .stageFlags = vk::ShaderStageFlagBits::eCompute},
@@ -687,7 +695,6 @@ bool DriveAA::EnsureResources(u32 w, u32 h, u32 ow, u32 oh, bool dlss, u32 image
         slot.second.reset();
     }
     result_array.reset();
-    depth_copy_view.reset();
     if (context) {
         ffxVkPortableUpscaleContextDestroy(context);
         context = nullptr;
@@ -789,8 +796,6 @@ bool DriveAA::EnsureResources(u32 w, u32 h, u32 ow, u32 oh, bool dlss, u32 image
          vk::ImageUsageFlagBits::eStorage | vk::ImageUsageFlagBits::eSampled |
              vk::ImageUsageFlagBits::eTransferSrc,
          ow, oh);
-    make(depth_copy_image, depth_copy_view, right_depth_copy_view, vk::Format::eR32Sfloat,
-         vk::ImageUsageFlagBits::eStorage | vk::ImageUsageFlagBits::eSampled, w, h);
     if (dlss) {
         make(raw_image, raw_view, right_raw_view, vk::Format::eR16G16B16A16Sfloat,
              vk::ImageUsageFlagBits::eStorage | vk::ImageUsageFlagBits::eSampled, ow, oh);
@@ -813,6 +818,23 @@ bool DriveAA::EnsureResources(u32 w, u32 h, u32 ow, u32 oh, bool dlss, u32 image
     }
     std::puts(image_layers == 2 ? " for each eye" : "");
     return true;
+}
+
+bool DriveAA::WillReplaceTaa(VideoCore::ImageId color_id, VideoCore::ImageId depth_id,
+                             VideoCore::ImageId output_id, bool dc_ok) const {
+    if (!Active() || !color_id || !depth_id || !output_id) {
+        return false;
+    }
+    if (!dc_ok && !motion.Ready()) {
+        return false;
+    }
+    const auto& color = texture_cache.GetImage(color_id);
+    const auto& depth = texture_cache.GetImage(depth_id);
+    const auto& output = texture_cache.GetImage(output_id);
+    const u32 w = color.info.size.width, h = color.info.size.height;
+    return depth.info.size.width == w && depth.info.size.height == h &&
+           output.info.size.width == w && output.info.size.height == h &&
+           bool(output.usage_flags & vk::ImageUsageFlagBits::eStorage);
 }
 
 void DriveAA::OnTaa(VideoCore::ImageId color_id, VideoCore::ImageId depth_id,
@@ -1118,6 +1140,13 @@ void DriveAA::Reconstruct(VideoCore::ImageId color_id, VideoCore::ImageId depth_
     const bool has_stencil = depth.info.pixel_format == vk::Format::eD32SfloatS8Uint ||
                              depth.info.pixel_format == vk::Format::eD24UnormS8Uint ||
                              depth.info.pixel_format == vk::Format::eD16UnormS8Uint;
+    const auto mark_aa = [&](u64 key, const char* label) {
+        if (auto* profiler = GpuProfiler::Get(); profiler && profiler->Records(&scheduler)) {
+            profiler->MarkDirect(cmdbuf, key, [=] { return std::string{label}; });
+        }
+    };
+    mark_aa(0xD4AA0001ull, "drive_aa: motion");
+
     // 0.4.1's motion vectors: the game's TAA reprojection, each object (the world, each car, its wheels, the cockpit)
     // through its own move (dc_motion.comp). VR true stereo: once per eye, from the eye's depth and G-buffer, its
     // pixels the centre view's moved by its shift. Not for alternate frames (the last frame is the other eye's).
@@ -1130,7 +1159,7 @@ void DriveAA::Reconstruct(VideoCore::ImageId color_id, VideoCore::ImageId depth_
     }
     std::array<vk::ImageView, 2> gbuffer_views{};
     const auto record_dc = [&](vk::ImageView eye_gbuffer, vk::ImageView eye_depth, vk::ImageView eye_motion,
-                               vk::ImageView eye_depth_copy, float eye_shift) {
+                               float eye_shift) {
         const vk::DescriptorBufferInfo buf0_info{
             current_dc_inputs.buffers[0].buffer,
             current_dc_inputs.buffers[0].offset,
@@ -1158,12 +1187,8 @@ void DriveAA::Reconstruct(VideoCore::ImageId color_id, VideoCore::ImageId depth_
             .imageView = eye_motion,
             .imageLayout = vk::ImageLayout::eGeneral,
         };
-        const vk::DescriptorImageInfo depth_copy_desc_info{
-            .imageView = eye_depth_copy,
-            .imageLayout = vk::ImageLayout::eGeneral,
-        };
 
-        const std::array<vk::WriteDescriptorSet, 7> writes = {{
+        const std::array<vk::WriteDescriptorSet, 6> writes = {{
             {.dstBinding = 0,
              .descriptorCount = 1,
              .descriptorType = vk::DescriptorType::eStorageBuffer,
@@ -1188,10 +1213,6 @@ void DriveAA::Reconstruct(VideoCore::ImageId color_id, VideoCore::ImageId depth_
              .descriptorCount = 1,
              .descriptorType = vk::DescriptorType::eStorageImage,
              .pImageInfo = &motion_desc_info},
-            {.dstBinding = 6,
-             .descriptorCount = 1,
-             .descriptorType = vk::DescriptorType::eStorageImage,
-             .pImageInfo = &depth_copy_desc_info},
         }};
         const struct {
             float size_x, size_y;
@@ -1223,17 +1244,11 @@ void DriveAA::Reconstruct(VideoCore::ImageId color_id, VideoCore::ImageId depth_
         for (u32 eye = 0; eye < eyes; ++eye) {
             gbuffer_views[eye] = View(gbuffer, gbuffer_format, vk::ImageAspectFlagBits::eColor, eye);
         }
-        barrier(vk::Image(depth_copy_image), vk::ImageLayout::eUndefined, all, vk::AccessFlagBits2::eNone,
-                vk::PipelineStageFlagBits2::eComputeShader, vk::AccessFlagBits2::eShaderWrite);
         const float shift = stereo ? Vr::Multiview::Shift() : 0.0f;
-        const std::array depth_copy_views{*depth_copy_view, *right_depth_copy_view};
         for (u32 eye = 0; eye < eyes; ++eye) {
-            record_dc(gbuffer_views[eye], depth_views[eye], motion_views[eye], depth_copy_views[eye],
+            record_dc(gbuffer_views[eye], depth_views[eye], motion_views[eye],
                       eye == 0 ? shift : -shift);
         }
-        barrier(vk::Image(depth_copy_image), vk::ImageLayout::eGeneral,
-                vk::PipelineStageFlagBits2::eComputeShader, vk::AccessFlagBits2::eShaderWrite, all,
-                vk::AccessFlagBits2::eShaderRead);
     } else if (stereo) {
         // Each eye from its own depth and stencil (the stencil as below), its pixels the centre view's moved by its shift.
         const float shift = Vr::Multiview::Shift();
@@ -1345,6 +1360,7 @@ void DriveAA::Reconstruct(VideoCore::ImageId color_id, VideoCore::ImageId depth_
                            : 1.0f;
     profile(dlss ? (stereo ? "DriveAA: DLSS, both eyes" : "DriveAA: DLSS") : "DriveAA: FSR");
     if (dlss) {
+        mark_aa(0xD4AA0002ull, "drive_aa: dlss");
         bool ok = true;
         const bool any_new = new_feature || new_right;
         for (u32 eye = 0; ok && eye < eyes; ++eye) {
@@ -1393,6 +1409,7 @@ void DriveAA::Reconstruct(VideoCore::ImageId color_id, VideoCore::ImageId depth_
                             {{out_image, ow, oh, 8, "output", "rgba16f"}});
         }
     } else if (want_amd) {
+        mark_aa(0xD4AA0003ull, "drive_aa: fsr");
         if (!amd_ffx) {
             amd_ffx = std::make_unique<AmdFfxUpscaler>(instance, scheduler);
         }
@@ -1475,6 +1492,7 @@ void DriveAA::Reconstruct(VideoCore::ImageId color_id, VideoCore::ImageId depth_
         }
         dispatched = true;
     } else {
+        mark_aa(0xD4AA0003ull, "drive_aa: fsr");
         FfxVkPortableUpscaleDispatchInfo info{};
         info.structSize = sizeof(info);
         info.commandBuffer = cmdbuf;
@@ -1543,56 +1561,78 @@ void DriveAA::Reconstruct(VideoCore::ImageId color_id, VideoCore::ImageId depth_
     last_run = std::chrono::steady_clock::now();
     BbSettings::Get().aa_running = true;
 
+    // Native DLAA with neural rendering off: fuse drive_aa_copy into taa_sharpen by writing
+    // directly to the game's B10G11R11 output (eliminates 132.7 MB RGBA16F round-trip + barrier).
+    const bool neural_on = BbNeural::Snapshot().enabled;
+    const bool fused_direct_output = dlss_sanitize && !upscale && output && !neural_on &&
+                                     sharpen_hdr11_pipeline;
+
     profile("DriveAA: DLSS sanitize and sharpen");
     if (dlss_sanitize) {
+        mark_aa(fused_direct_output ? 0xD4AA0005ull : 0xD4AA0004ull,
+                fused_direct_output ? "drive_aa: sharpen+copy (fused)" : "drive_aa: sharpen");
         barrier(vk::Image(raw_image), vk::ImageLayout::eGeneral, all, rw,
                 vk::PipelineStageFlagBits2::eComputeShader, vk::AccessFlagBits2::eShaderRead);
         for (u32 eye = 0; eye < eyes; ++eye) {
-        const vk::DescriptorImageInfo raw_info{.imageView = raw_views[eye],
-                                               .imageLayout = vk::ImageLayout::eGeneral};
-        const vk::DescriptorImageInfo result_info{.imageView = result_views[eye],
-                                                  .imageLayout = vk::ImageLayout::eGeneral};
-        const vk::DescriptorImageInfo input_color_info{.imageView = color_views[eye],
-                                                       .imageLayout = vk::ImageLayout::eGeneral};
-        const vk::DescriptorImageInfo gbuffer_desc_info{
-            .imageView = gbuffer_views[eye] ? gbuffer_views[eye] : color_views[eye],
-            .imageLayout = vk::ImageLayout::eGeneral,
-        };
-        const std::array<vk::WriteDescriptorSet, 4> writes = {{
-            {.dstBinding = 0,
-             .descriptorCount = 1,
-             .descriptorType = vk::DescriptorType::eStorageImage,
-             .pImageInfo = &raw_info},
-            {.dstBinding = 1,
-             .descriptorCount = 1,
-             .descriptorType = vk::DescriptorType::eStorageImage,
-             .pImageInfo = &result_info},
-            {.dstBinding = 2,
-             .descriptorCount = 1,
-             .descriptorType = vk::DescriptorType::eSampledImage,
-             .pImageInfo = &input_color_info},
-            {.dstBinding = 3,
-             .descriptorCount = 1,
-             .descriptorType = vk::DescriptorType::eSampledImage,
-             .pImageInfo = &gbuffer_desc_info},
-        }};
-        const float active_sharpness = settings.sharpen ? sharpness : 0.0f;
-        const struct {
-            float strength;
-            float pad;
-            float jitter_x;
-            float jitter_y;
-        } sharpen_push{
-            .strength = active_sharpness,
-            .pad = 0.0f,
-            .jitter_x = frame_jitter[0],
-            .jitter_y = frame_jitter[1],
-        };
-        cmdbuf.bindPipeline(vk::PipelineBindPoint::eCompute, *sharpen_pipeline);
-        cmdbuf.pushDescriptorSetKHR(vk::PipelineBindPoint::eCompute, *sharpen_pipeline_layout, 0, writes);
-        cmdbuf.pushConstants(*sharpen_pipeline_layout, vk::ShaderStageFlagBits::eCompute, 0,
-                             sizeof(sharpen_push), &sharpen_push);
-        cmdbuf.dispatch((ow + 7) / 8, (oh + 7) / 8, 1);
+            const auto target_view = fused_direct_output
+                ? View(*output, vk::Format::eB10G11R11UfloatPack32, vk::ImageAspectFlagBits::eColor, eye)
+                : result_views[eye];
+            const vk::DescriptorImageInfo raw_info{.imageView = raw_views[eye],
+                                                   .imageLayout = vk::ImageLayout::eGeneral};
+            const vk::DescriptorImageInfo result_info{.imageView = target_view,
+                                                      .imageLayout = vk::ImageLayout::eGeneral};
+            const vk::DescriptorImageInfo input_color_info{.imageView = color_views[eye],
+                                                           .imageLayout = vk::ImageLayout::eGeneral};
+            const vk::DescriptorImageInfo gbuffer_desc_info{
+                .imageView = gbuffer_views[eye] ? gbuffer_views[eye] : color_views[eye],
+                .imageLayout = vk::ImageLayout::eGeneral,
+            };
+            const std::array<vk::WriteDescriptorSet, 4> writes = {{
+                {.dstBinding = 0,
+                 .descriptorCount = 1,
+                 .descriptorType = vk::DescriptorType::eStorageImage,
+                 .pImageInfo = &raw_info},
+                {.dstBinding = 1,
+                 .descriptorCount = 1,
+                 .descriptorType = vk::DescriptorType::eStorageImage,
+                 .pImageInfo = &result_info},
+                {.dstBinding = 2,
+                 .descriptorCount = 1,
+                 .descriptorType = vk::DescriptorType::eSampledImage,
+                 .pImageInfo = &input_color_info},
+                {.dstBinding = 3,
+                 .descriptorCount = 1,
+                 .descriptorType = vk::DescriptorType::eSampledImage,
+                 .pImageInfo = &gbuffer_desc_info},
+            }};
+            const float active_sharpness = settings.sharpen ? sharpness : 0.0f;
+            const struct {
+                float strength;
+                float pad;
+                float jitter_x;
+                float jitter_y;
+            } sharpen_push{
+                .strength = active_sharpness,
+                .pad = 0.0f,
+                .jitter_x = frame_jitter[0],
+                .jitter_y = frame_jitter[1],
+            };
+            cmdbuf.bindPipeline(vk::PipelineBindPoint::eCompute,
+                                fused_direct_output ? *sharpen_hdr11_pipeline : *sharpen_pipeline);
+            cmdbuf.pushDescriptorSetKHR(vk::PipelineBindPoint::eCompute, *sharpen_pipeline_layout, 0, writes);
+            cmdbuf.pushConstants(*sharpen_pipeline_layout, vk::ShaderStageFlagBits::eCompute, 0,
+                                 sizeof(sharpen_push), &sharpen_push);
+            cmdbuf.dispatch((ow + 7) / 8, (oh + 7) / 8, 1);
+        }
+        if (fused_direct_output) {
+            const vk::MemoryBarrier2 done{
+                .srcStageMask = vk::PipelineStageFlagBits2::eComputeShader,
+                .srcAccessMask = vk::AccessFlagBits2::eShaderWrite,
+                .dstStageMask = vk::PipelineStageFlagBits2::eAllCommands,
+                .dstAccessMask = vk::AccessFlagBits2::eShaderRead | vk::AccessFlagBits2::eShaderWrite,
+            };
+            cmdbuf.pipelineBarrier2({.memoryBarrierCount = 1, .pMemoryBarriers = &done});
+            return;
         }
         barrier(vk::Image(result_image), vk::ImageLayout::eGeneral,
                 vk::PipelineStageFlagBits2::eComputeShader, vk::AccessFlagBits2::eShaderWrite, all, rw);
@@ -1628,6 +1668,7 @@ void DriveAA::Reconstruct(VideoCore::ImageId color_id, VideoCore::ImageId depth_
         return;
     }
     // The reconstructed picture replaces what the game's pass wrote.
+    mark_aa(0xD4AA0006ull, "drive_aa: copy");
     barrier(vk::Image(result_image), vk::ImageLayout::eGeneral, all, rw,
             vk::PipelineStageFlagBits2::eComputeShader, vk::AccessFlagBits2::eShaderRead);
     const std::array<float, 2> size{float(w), float(h)};

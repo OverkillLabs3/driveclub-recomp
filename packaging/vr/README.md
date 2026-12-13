@@ -11,6 +11,15 @@ It is **off by default**. When it is off, nothing VR-related is loaded and the g
 Tested only on: Quest 2 through Virtual Desktop (its OpenXR runtime, VDXR) and SteamVR, an RTX 4070 Ti Super,
 DriveClub 1.28.
 
+## Changes in vr12
+
+This build uses DriveClub Recomp 0.5.0. True stereo now keeps stars and the moon at infinity.
+Scenery Detail stays active with Unlock All DLC Content and Skip Intro enabled together.
+
+Start with True stereo and SMAA. AFR updates each eye on alternate game frames.
+At 60 game FPS each eye gets 30 new views per second, even if an external tool generates extra frames.
+OFXR is optional. We tested it separately with Virtual Desktop on Quest 2.
+
 ## Setup
 1. **OpenXR loader.** `openxr_loader.dll` must be next to `DriveClubGame.exe` (in `runtime\`). The VR builds have it;
    otherwise it comes with the [OpenXR SDK](https://github.com/KhronosGroup/OpenXR-SDK/releases)
