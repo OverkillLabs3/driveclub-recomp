@@ -400,6 +400,10 @@ static void sample_buttons(PadData *d) {
     const int f7=k && k[SDL_SCANCODE_F7];
     if (f7 && !f7_prev) mouse_on=!mouse_on;
     f7_prev=f7;
+    /* DC_MOUSE_STEERING=0: the mouse never acts as a stick (and is not captured). */
+    static int mouse_off=-1;
+    if (mouse_off<0) { const char *v=getenv("DC_MOUSE_STEERING"); mouse_off=v && v[0]=='0'; }
+    if (mouse_off) mouse_on=false;
     bbgpu_mouse_stick_capture(mouse_target && mouse_on);
     if (mouse_target) {
         SDL_Window *w=mouse_on && !bbgpu_overlay_captures_input() ? SDL_GetKeyboardFocus() : NULL;
@@ -1227,7 +1231,10 @@ static ABI int32_t pad_vibration(int32_t handle, const uint8_t *param) {
     pthread_mutex_lock(&lock);
     SDL_Gamepad *g=current_gamepad();
     const bool hap=hap_active && g==gamepad;   /* the haptics stream plays the rumble: the motors stay off, or SDL mutes the haptics */
-    if (g && !SDL_RumbleGamepad(g,hap ? 0 : (uint16_t)(param[1]*257u),hap ? 0 : (uint16_t)(param[0]*257u),0xFFFFFFFFu)) {
+    /* DC_VIBRATION=0: the player switched vibration off; the game's own setting is not always kept between starts. */
+    static int muted=-1;
+    if (muted<0) { const char *v=getenv("DC_VIBRATION"); muted=v && v[0]=='0'; }
+    if (g && !SDL_RumbleGamepad(g,hap || muted ? 0 : (uint16_t)(param[1]*257u),hap || muted ? 0 : (uint16_t)(param[0]*257u),0xFFFFFFFFu)) {
         static int warned; if (!warned++) printf("Runtime: rumble not available on this pad: %s\n",SDL_GetError());
     }
     pthread_mutex_unlock(&lock);

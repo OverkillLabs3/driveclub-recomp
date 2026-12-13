@@ -388,6 +388,8 @@ std::wstring UiInstalledVersion();  // version.txt next to the launcher (launche
 std::wstring PlayTimeText();  // data\user\playtime.txt as "12 h 30 min"
 std::wstring g_playtime_text;  // "12 h 30 min", shown in the header
 int g_skip_intro_row = -1;  // the "Skip the intro video" toggle
+int g_no_vibration = -1, g_no_mouse = -1, g_no_hotkeys = -1;  // launcher.ini no_vibration= no_mouse= no_hotkeys=
+bool no_vibration_saved = false, no_mouse_saved = false, no_hotkeys_saved = false;
 int g_telemetry = -1, g_triggers = -1, telemetry_saved = 0, triggers_saved = 0;  // telemetry out and adaptive triggers; launcher.ini telemetry= triggers=
 bool skip_intro_saved = false;  // "skip_intro=" in launcher.ini
 int g_online_row = -1, g_online_host_row = -1, g_online_ip_row = -1;  // "Online play" (Off, Host, Join, Public) and "Host address" rows
@@ -1573,6 +1575,14 @@ void BuildModel() {
   g_triggers = toggle(L"DualSense and Xbox impulse triggers",
                       L"On a PlayStation 5 controller (DualSense) connected with the USB cable: the controller's haptic actuators play the engine, road and kerbs, tyre scrub, gear changes and the rev limiter, and the triggers push back on gear changes and vibrate when a wheel locks or spins. On an Xbox One or Series controller: impulse triggers vibrate on wheel slip, ABS lockup, and gear shifts. Off by default.",
                       "@triggers", false);
+  g_no_vibration = toggle(L"Turn off controller vibration",
+                          L"Keeps the controller still whatever the game's own vibration setting says, which is not always remembered between starts.",
+                          "@novibration", false);
+  g_no_mouse = toggle(L"Turn off mouse steering",
+                      L"Stops the mouse acting as a stick and leaves the pointer free.", "@nomouse", false);
+  g_no_hotkeys = toggle(L"Turn off in-game shortcut keys",
+                        L"Switches off the F keys of this port (pedal inputs, motion blur, performance counter and the rest), in case your own bindings use them.",
+                        "@nohotkeys", false);
   g_profile_row = seg(L"Save profile",
                       L"Four separate careers on one install, for different players. Picking another profile swaps your saves in when you press Play or Save. "
                       L"The saves of the others are kept.",
@@ -1845,7 +1855,7 @@ void BuildModel() {
                      L"Private multiplayer with friends. Everyone needs the same version of the game."});
   g_cards.push_back({L"CONTENT", {unlock, unlock_all}, 0, kTabGameplay});
   g_cards.push_back({L"SAVES", {g_profile_row, g_save_backup_row, g_save_restore_row}, 0, kTabGameplay});
-  g_cards.push_back({L"STARTUP AND OVERLAYS", {showfps, showpedals, overlays, autoplay, updatecheck, g_skip_intro_row, g_telemetry, g_triggers}, 0, kTabGameplay});
+  g_cards.push_back({L"STARTUP AND OVERLAYS", {showfps, showpedals, overlays, autoplay, updatecheck, g_skip_intro_row, g_telemetry, g_triggers, g_no_vibration, g_no_mouse, g_no_hotkeys}, 0, kTabGameplay});
   g_cards.push_back({L"VIEW AND KEYS", {g_fov, lock_horizon, g_camera_shake}, 0, kTabDriving,
                      L"Keys while playing:\n"
                      L"F2   pedal inputs\n"
@@ -2040,6 +2050,9 @@ void LoadSettings() {
     if (line.rfind("unlock_all=", 0) == 0) unlock_all_cars = line.substr(11) == "1";
     if (line.rfind("skip_intro=", 0) == 0) skip_intro_saved = line.substr(11) == "1";
     if (line.rfind("telemetry=", 0) == 0) telemetry_saved = atoi(line.substr(10).c_str());
+    if (line.rfind("no_vibration=", 0) == 0) no_vibration_saved = line.substr(13) == "1";
+    if (line.rfind("no_mouse=", 0) == 0) no_mouse_saved = line.substr(9) == "1";
+    if (line.rfind("no_hotkeys=", 0) == 0) no_hotkeys_saved = line.substr(11) == "1";
     if (line.rfind("triggers=", 0) == 0) triggers_saved = atoi(line.substr(9).c_str());
     if (line.rfind("profile=", 0) == 0) profile_saved = atoi(line.substr(8).c_str());
     if (line.rfind("dlc_unlock=", 0) == 0) unlock_dlc = line.substr(11) == "1";  // the "unlock=" of earlier versions is not read: off for everyone
@@ -2078,6 +2091,9 @@ void LoadSettings() {
   if (g_skip_intro_row >= 0) g_c[g_skip_intro_row].sel = skip_intro_saved ? 1 : 0;
   if (g_telemetry >= 0) g_c[g_telemetry].sel = telemetry_saved == 1 ? 1 : 0;
   if (g_triggers >= 0) g_c[g_triggers].sel = triggers_saved == 1 ? 1 : 0;
+  if (g_no_vibration >= 0) g_c[g_no_vibration].sel = no_vibration_saved;
+  if (g_no_mouse >= 0) g_c[g_no_mouse].sel = no_mouse_saved;
+  if (g_no_hotkeys >= 0) g_c[g_no_hotkeys].sel = no_hotkeys_saved;
   g_playtime_text = PlayTimeText();
   if (g_online_host_row >= 0) g_c[g_online_host_row].items[0] = g_online_host.empty() ? L"(not set)" : g_online_host;
   CheckFolders();
@@ -2149,6 +2165,10 @@ void LoadSettings() {
     }
     if (c.kind == Kind::Toggle && c.patches[0] == "@telemetry") {
       c.sel = telemetry_saved == 1 ? 1 : 0;
+      continue;
+    }
+    if (c.kind == Kind::Toggle && (c.patches[0] == "@novibration" || c.patches[0] == "@nomouse" || c.patches[0] == "@nohotkeys")) {
+      c.sel = (c.patches[0] == "@novibration" ? no_vibration_saved : c.patches[0] == "@nomouse" ? no_mouse_saved : no_hotkeys_saved) ? 1 : 0;
       continue;
     }
     if (c.kind == Kind::Toggle && c.patches[0] == "@triggers") {
@@ -2385,6 +2405,9 @@ bool SaveSettings() {
       if (c.kind == Kind::Toggle && c.patches[0] == "@skipintro") skip_intro_saved = c.sel != 0;
       if (c.kind == Kind::Toggle && c.patches[0] == "@telemetry") telemetry_saved = c.sel != 0 ? 1 : 0;
       if (c.kind == Kind::Toggle && c.patches[0] == "@triggers") triggers_saved = c.sel != 0 ? 1 : 0;
+      if (c.kind == Kind::Toggle && c.patches[0] == "@novibration") no_vibration_saved = c.sel != 0;
+      if (c.kind == Kind::Toggle && c.patches[0] == "@nomouse") no_mouse_saved = c.sel != 0;
+      if (c.kind == Kind::Toggle && c.patches[0] == "@nohotkeys") no_hotkeys_saved = c.sel != 0;
     }
     ini << "update=" << Narrow(g_folder[0].path) << "\r\nbase=" << Narrow(g_folder[1].path) << "\r\nfps=" << (fps_on ? 1 : 0)
         << "\r\nfast=" << (fast_on ? 1 : 0) << "\r\nunlocked=" << ((g_fps >= 0 && g_c[g_fps].sel >= 3) ? g_c[g_fps].sel - 2 : 0) << "\r\nskip_gpu_check=" << (g_skip_gpu_check ? 1 : 0) << "\r\nmirror=" << (g_mirror >= 0 ? g_c[g_mirror].sel : 0) << "\r\nlanguage=" << g_lang_id << "\r\naniso=" << (g_aniso >= 0 ? g_c[g_aniso].sel : 0) << "\r\nup=" << (g_up >= 0 ? g_c[g_up].sel : 0) << "\r\nsharpness=" << (g_sharp >= 0 ? g_c[g_sharp].sel : 80) << "\r\nfps_cap=" << (g_fps_cap >= 0 && g_c[g_fps_cap].sel < g_c[g_fps_cap].max ? g_c[g_fps_cap].sel : 0) <<"\r\nhdr=" << (g_hdr >= 0 ? g_c[g_hdr].sel : 0) << "\r\nhdr_paper=" << (g_hdr_paper >= 0 ? g_c[g_hdr_paper].sel : 350) << "\r\nhdr_peak=" << (g_hdr_peak >= 0 ? g_c[g_hdr_peak].sel : 1000) << "\r\naa=" << (g_aa >= 0 ? g_c[g_aa].sel : 0) << "\r\nfgen=" << (g_fgen < 0 ? fgen_saved : kSavedFrameGeneration[g_c[g_fgen].sel]) <<"\r\nname=" << Narrow(g_name) << "\r\nprofile=" << (g_profile_row >= 0 ? g_c[g_profile_row].sel : 0) << "\r\nonline=" << (g_online_row >= 0 ? g_c[g_online_row].sel : 0) << "\r\nonline_host=" << Narrow(g_online_host) <<"\r\nfull=" << (full_on ? 1 : 0) << "\r\nskip_intro=" << ((g_skip_intro_row >= 0 && g_c[g_skip_intro_row].sel) ? 1 : 0) << "\r\nunlock_all=" << (unlock_all_on ? 1 : 0) << "\r\ndlc_unlock=" << (unlock_on ? 1 : 0) << "\r\noverlays=" << (g_allow_overlays ? 1 : 0) << "\r\nauto_play=" << (g_auto_play ? 1 : 0) << "\r\ncheck_updates=" << (g_check_updates ? 1 : 0) << "\r\ndraw_threads=" << (g_two_thread ? 1 : 0) << "\r\n";
@@ -2406,6 +2429,7 @@ bool SaveSettings() {
     ini << "fgpace=" << (g_fgpace >= 0 ? g_c[g_fgpace].sel : 0) << "\r\n";
     ini << "telemetry=" << (g_telemetry >= 0 ? g_c[g_telemetry].sel : 0) << "\r\n";
     ini << "triggers=" << (g_triggers >= 0 ? g_c[g_triggers].sel : 0) << "\r\n";
+    ini << "no_vibration=" << no_vibration_saved << "\r\nno_mouse=" << no_mouse_saved << "\r\nno_hotkeys=" << no_hotkeys_saved << "\r\n";
     ini << "fsrver=" << (g_fsrver >= 0 ? g_c[g_fsrver].sel : 0) << "\r\n";
     ini << "neural=" << (g_neural >= 0 ? g_c[g_neural].sel : 0) << "\r\n";
     for (int k = 0; k < 5; ++k) {
@@ -3816,6 +3840,9 @@ std::wstring StartGame(HANDLE* process = nullptr) {
   }
   if (g_fgen < 0 && !UserEnv(L"BB_FRAME_GEN")) SetEnvironmentVariableW(L"BB_FRAME_GEN", L"off");
   if (g_telemetry >= 0 && !UserEnv(L"BB_TELEMETRY") && g_c[g_telemetry].sel == 1) SetEnvironmentVariableW(L"BB_TELEMETRY", L"1");
+  if (g_no_vibration >= 0 && g_c[g_no_vibration].sel == 1 && !UserEnv(L"DC_VIBRATION")) SetEnvironmentVariableW(L"DC_VIBRATION", L"0");
+  if (g_no_mouse >= 0 && g_c[g_no_mouse].sel == 1 && !UserEnv(L"DC_MOUSE_STEERING")) SetEnvironmentVariableW(L"DC_MOUSE_STEERING", L"0");
+  if (g_no_hotkeys >= 0 && g_c[g_no_hotkeys].sel == 1 && !UserEnv(L"DC_HOTKEYS")) SetEnvironmentVariableW(L"DC_HOTKEYS", L"0");
   if (g_triggers >= 0 && g_c[g_triggers].sel == 1) {
     if (!UserEnv(L"BB_ADAPTIVE_TRIGGERS")) SetEnvironmentVariableW(L"BB_ADAPTIVE_TRIGGERS", L"1");
     if (!UserEnv(L"BB_IMPULSE_TRIGGERS")) SetEnvironmentVariableW(L"BB_IMPULSE_TRIGGERS", L"1");

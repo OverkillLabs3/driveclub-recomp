@@ -248,6 +248,14 @@ void TextEntryBox() {
 /// and everything here has to keep working while nothing of ours is drawn.
 void PollHotkeys() {
 #ifdef _WIN32
+    // DC_HOTKEYS=0: none of the in-game keys, for players whose own bindings use them.
+    static const bool off = [] {
+        const char* v = std::getenv("DC_HOTKEYS");
+        return v && v[0] == '0';
+    }();
+    if (off) {
+        return;
+    }
     auto& s = BbSettings::Get();
     const auto edge = [](const int key, bool& down) {
         const bool now = (GetAsyncKeyState(key) & 0x8000) != 0;

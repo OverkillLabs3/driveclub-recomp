@@ -159,6 +159,7 @@ struct Settings {
   bool unlock_all = false; // ... and every car and bike free of driver and club level
   bool autoplay = false;
   bool triggers = false;
+  bool no_vibration = false, no_mouse = false;
   bool telemetry = false;
   int btrack = 0, bcar = 5, bmode = 0, btod = 1, bweather = 0, brain = 0, blen = 1;
   std::map<std::string, bool> extras;  // patches not managed by the rows above
@@ -1068,6 +1069,8 @@ void LoadSettings() {
   ParseBool(kv, "unlock_all", g.unlock_all);
   ParseBool(kv, "autoplay", g.autoplay);
   ParseBool(kv, "triggers", g.triggers);
+  ParseBool(kv, "no_vibration", g.no_vibration);
+  ParseBool(kv, "no_mouse", g.no_mouse);
   ParseBool(kv, "telemetry", g.telemetry);
   ParseInt(kv, "bench_track", g.btrack);
   ParseInt(kv, "bench_car", g.bcar);
@@ -1266,6 +1269,8 @@ std::map<std::string, std::string> EnvironmentForLaunch() {
   if (g.aa == 1)
     set("BB_UPSCALER", g.fsr_ver == 0 ? "fsr3" : g.fsr_ver == 1 ? "fsr4" : "fsr_amd");
   if (g.reflex > 0) set("BB_REFLEX", g.reflex == 1 ? "on" : "boost");
+  if (g.no_vibration) set("DC_VIBRATION", "0");
+  if (g.no_mouse) set("DC_MOUSE_STEERING", "0");
   if (g.triggers) {
     set("BB_ADAPTIVE_TRIGGERS", "1");
     set("BB_IMPULSE_TRIGGERS", "1");
@@ -1312,7 +1317,8 @@ void ApplyEnvironment(const std::map<std::string, std::string>& env) {
       "BB_MOTION_BLUR_REFERENCE", "BB_BUTTON_PROMPTS", "BB_XBOX_BUTTONS", "BB_PLAYSTATION_BUTTONS",
       "BB_ONLINE", "BB_COOP_SERVER", "BB_NP_LOCAL", "BB_PRESENT_THREAD", "BB_NEURAL",
       "BB_NR_CONFIG", "BB_FRAME_GEN_MULTIPLIER", "BB_FRAME_GEN_AUTO", "BB_FG_PACING", "DRIVECLUB_LAUNCH_PREFIX",
-      "BB_ADAPTIVE_TRIGGERS", "BB_IMPULSE_TRIGGERS", "BB_TELEMETRY"};
+      "BB_ADAPTIVE_TRIGGERS", "BB_IMPULSE_TRIGGERS", "BB_TELEMETRY",
+      "DC_VIBRATION", "DC_MOUSE_STEERING"};
   static std::set<std::string> applied;
   for (const std::string& name : applied) {
     if (!env.count(name)) unsetenv(name.c_str());
@@ -1474,6 +1480,8 @@ bool SaveSettings() {
       << "launch_env=" << g.launch_env << "\n"
       << "autoplay=" << (g.autoplay ? 1 : 0) << "\n"
       << "triggers=" << (g.triggers ? 1 : 0) << "\n"
+      << "no_vibration=" << (g.no_vibration ? 1 : 0) << "\n"
+      << "no_mouse=" << (g.no_mouse ? 1 : 0) << "\n"
       << "telemetry=" << (g.telemetry ? 1 : 0) << "\n"
       << "bench_track=" << g.btrack << "\n"
       << "bench_car=" << g.bcar << "\n"
@@ -3107,6 +3115,11 @@ void DrivingPage() {
                   "profile with its four channels named FL, FR, RL and RR. On an Xbox One or Series controller, the "
                   "impulse triggers vibrate on wheel slip, ABS lockup and gear changes.",
                   &g.triggers)) g.dirty = true;
+    if (ToggleRow("Turn off controller vibration",
+                  "Keeps the controller still whatever the game's own vibration setting says.",
+                  &g.no_vibration)) g.dirty = true;
+    if (ToggleRow("Turn off mouse steering", "Stops the mouse acting as a stick and leaves the pointer free.",
+                  &g.no_mouse)) g.dirty = true;
     if (ToggleRow("Telemetry output (UDP)",
                   "Sends the car's data (speed, engine speed, gear, G-forces, tyre slip, load, pedals and steering) "
                   "as UDP packets in the Forza Motorsport 7 Dash format to 127.0.0.1 port 5300, for SimHub, SimTools "
