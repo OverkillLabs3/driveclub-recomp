@@ -10,7 +10,9 @@
 #include <array>
 #include <cstdlib>
 #include <cxxabi.h>
+#ifndef _WIN32
 #include <dlfcn.h>
+#endif
 #include <map>
 #include <mutex>
 #include <string>
