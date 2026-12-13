@@ -21,6 +21,16 @@
 
 #include "common/types.h"
 
+#ifdef _WIN32
+// dladdr is POSIX only: on Windows the sequence debug output (BB_PASS_STATS=3) has no function names.
+struct Dl_info {
+    const char* dli_sname;
+};
+inline int dladdr(const void*, Dl_info*) {
+    return 0;
+}
+#endif
+
 // BB_PASS_STATS=1: per presented game frame, how many render passes the GPU runs, how many attachment pixels
 // they load from and store to memory (the tile traffic a tile-based GPU pays at every pass boundary), and
 // how many draws, dispatches, submits and CPU waits go with them. Printed every 5 seconds; counts only.
