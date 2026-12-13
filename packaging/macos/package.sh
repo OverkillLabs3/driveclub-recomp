@@ -62,7 +62,7 @@ sips -s format icns launcher/driveclub.ico --out "$pkg/DriveClub.icns" >/dev/nul
 
 macho_files() {
     find "$pkg" -type f | while IFS= read -r f; do
-        if file -b "$f" | grep -q 'Mach-O'; then printf '%s\n' "$f"; fi
+        if grep -q 'Mach-O' <<<"$(file -b "$f")"; then printf '%s\n' "$f"; fi
     done
 }
 deps_of() { otool -L "$1" | tail -n +2 | awk '{print $1}'; }
@@ -96,14 +96,14 @@ done
 echo 'Fixing rpaths ...'
 rpaths_of() { otool -l "$1" | awk '/cmd LC_RPATH/{getline; getline; print $2}'; }
 add_rpath() { # file rpath
-    rpaths_of "$1" | grep -qxF "$2" || install_name_tool -add_rpath "$2" "$1"
+    grep -qxF "$2" <<<"$(rpaths_of "$1")" || install_name_tool -add_rpath "$2" "$1"
 }
 while IFS= read -r f; do
     while IFS= read -r rp; do
         case $rp in @*) ;; *) install_name_tool -delete_rpath "$rp" "$f" ;; esac
     done < <(rpaths_of "$f")
     # A file that loads no bundled library needs no rpath (MoltenVK has no header room for one).
-    deps_of "$f" | grep '^@rpath/' | grep -qvxF "@rpath/${f##*/}" || continue
+    [ -n "$(deps_of "$f" | grep '^@rpath/' | grep -vxF "@rpath/${f##*/}" || true)" ] || continue
     case $f in
         "$pkg"/usr/bin/gpu/*) add_rpath "$f" "@loader_path/../../Frameworks"; add_rpath "$f" "@loader_path/.." ;;
         "$pkg"/usr/bin/*)     add_rpath "$f" "@executable_path/../Frameworks"; add_rpath "$f" "@executable_path/gpu" ;;
