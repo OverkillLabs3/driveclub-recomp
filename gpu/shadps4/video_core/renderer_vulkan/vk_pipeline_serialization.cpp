@@ -38,7 +38,9 @@ static u32 ShaderBinaryVersion() {
                (std::getenv("DR_NO_WAVE_FIX") ? 16u : 0u) +
                (no_fma && no_fma[0] == '1' ? 32u : 0u) +
                (manual_interp && manual_interp[0] == '1' ? 64u : 0u) +
-               (!wide || !wide[0] || wide[0] == '1' ? 512u : 0u);
+               (!wide || !wide[0] || wide[0] == '1' ? 512u : 0u) +
+               // BB_CONTRACTION: which stages keep NoContraction (all of them adds nothing).
+               (static_cast<u32>(Shader::Contraction()) << 11);
     }();
     return version;
 }
