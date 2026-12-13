@@ -5,6 +5,7 @@
 #ifdef _WIN32
 #include <windows.h>
 #include <tlhelp32.h>
+#include <cstdint>
 
 extern "C" {
 extern uintptr_t runtime_image_base;
