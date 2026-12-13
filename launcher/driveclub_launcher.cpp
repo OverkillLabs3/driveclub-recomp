@@ -1962,12 +1962,19 @@ bool ReadOptimizationMask(uint64_t& mask) {
   if(!(in>>mask)) return false;
   in>>std::ws; return in.eof();
 }
+// A game folder written as .\game or ..\game in launcher.ini is meant from the launcher's folder; the game itself
+// runs from another one and could not find it.
+std::wstring FromLauncherFolder(const std::wstring& path) {
+  const std::filesystem::path p(path);
+  if (path.empty() || !p.is_relative()) return path;
+  return (std::filesystem::path(g_home) / p).lexically_normal().wstring();
+}
 void LoadSettings() {
   int texture_repetition_saved = -1;
   g_two_thread = !PrimaryGpuIsAmd();  // the saved choice (draw_threads=) replaces it below
   for (const auto& line : ReadLines(IniPath())) {
-    if (line.rfind("update=", 0) == 0) g_folder[0].path = Widen(line.substr(7));
-    if (line.rfind("base=", 0) == 0) g_folder[1].path = Widen(line.substr(5));
+    if (line.rfind("update=", 0) == 0) g_folder[0].path = FromLauncherFolder(Widen(line.substr(7)));
+    if (line.rfind("base=", 0) == 0) g_folder[1].path = FromLauncherFolder(Widen(line.substr(5)));
     if (line.rfind("fps=", 0) == 0) fps_counter = line.substr(4) == "1";
     if (line.rfind("texture_repetition=", 0) == 0) texture_repetition_saved = line.substr(19) == "0" ? 0 : 1;
     if (line.rfind("pedals=", 0) == 0) pedal_display = line.substr(7) == "1";

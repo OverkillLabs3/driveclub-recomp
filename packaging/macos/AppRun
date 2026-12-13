@@ -1,0 +1,75 @@
+#!/bin/bash
+# Inside DriveClub.app (Contents/Resources/AppRun). Without arguments it opens the launcher, the same one the
+# Linux AppImage uses; --play prepares the game if needed and starts it (the launcher's Play button, and the
+# game's own restart). Nothing is written inside the app.
+set -euo pipefail
+appdir=$(cd -- "$(dirname -- "$0")" && pwd)
+bindir=$appdir/usr/bin
+share=$appdir/usr/share/driveclub-recomp
+support="$HOME/Library/Application Support/driveclub-recomp"
+
+fail() {
+    echo "DriveClub Recomp: $1" >&2
+    osascript -e "display alert \"DriveClub Recomp\" message \"$1\"" >/dev/null 2>&1 || true
+    exit 1
+}
+
+arch -x86_64 /usr/bin/true 2>/dev/null ||
+    fail 'This game needs Rosetta 2. Install it in Terminal with: softwareupdate --install-rosetta --agree-to-license'
+
+export DRIVECLUB_APPDIR=$appdir
+export DRIVECLUB_SHARE=$share
+export DRIVECLUB_FONT=$share/fonts/001futura-webfont.ttf
+export DRIVECLUB_DATA_POINTER=${DRIVECLUB_DATA_POINTER:-$support/data-path}
+if [ -z "${DRIVECLUB_DATA_DIR:-}" ]; then
+    saved=
+    if [ -f "$DRIVECLUB_DATA_POINTER" ]; then IFS= read -r saved < "$DRIVECLUB_DATA_POINTER" || true; fi
+    export DRIVECLUB_DATA_DIR=${saved:-$support}
+fi
+data=$DRIVECLUB_DATA_DIR
+mkdir -p "$data/logs" "$data/prep" "$data/user" "$data/mods" || fail "Cannot write to $data"
+
+case ${1:-} in
+    --play|--run) repair=0 ;;
+    --repair) repair=1 ;;
+    *) exec "$bindir/driveclub-launcher" "$@" ;;
+esac
+shift
+
+# shellcheck disable=SC1091
+if [ -f "$data/launch.env" ]; then . "$data/launch.env"; fi
+update_dir=${DRIVECLUB_UPDATE_DIR:-}
+base_dir=${DRIVECLUB_BASE_DIR:-}
+if [ -z "$base_dir" ] && [ -f "$update_dir/game000.dat" ]; then base_dir=$update_dir; fi
+[ -f "$update_dir/eboot.bin" ] || fail 'Choose the 1.28 update folder (with eboot.bin) in the launcher.'
+[ -f "$base_dir/game000.dat" ] || fail 'Choose the base game folder (with game000.dat) in the launcher.'
+
+log=$data/logs/last-run.log
+exec > >(tee "$log") 2>&1
+echo "DriveClub Recomp - $(date '+%Y-%m-%d %H:%M:%S') - macOS $(sw_vers -productVersion) - $(sysctl -n machdep.cpu.brand_string)"
+echo "update $update_dir"
+echo "base   $base_dir"
+echo "data   $data"
+
+stamp="$update_dir|$base_dir|$(stat -f '%z:%m' "$update_dir/eboot.bin" 2>/dev/null || echo 0)"
+if [ "$repair" = 1 ] || [ ! -f "$data/prep/boot-linked.bin" ] || [ ! -f "$data/prep/content.bin" ] ||
+   [ ! -f "$data/prep/patches.bin" ] || [ "$(cat "$data/prep/.source" 2>/dev/null || true)" != "$stamp" ]; then
+    echo 'Preparing the game files (the first start takes a few minutes) ...'
+    "$bindir/driveclub-prepare" --update "$update_dir" --base "$base_dir" --work "$data" \
+        --patches "$share/patches/DriveClub.xml"
+    printf '%s' "$stamp" > "$data/prep/.source"
+fi
+
+export BB_GPU_USER_DIR=${BB_GPU_USER_DIR:-$data/user}
+export BB_CRASH_DIR=${BB_CRASH_DIR:-$data/logs}
+export BB_CONFIG=${BB_CONFIG:-$data/user/driveclub.ini}
+export BB_TOGGLE_FILE=${BB_TOGGLE_FILE:-$data/user/toggles.txt}
+
+# trophies.tsv is read from the working directory.
+cd "$share"
+args=("$data/prep/boot-linked.bin" --content-profile "$data/prep/content.bin"
+      --patches "$data/prep/patches.bin" --app0 "$update_dir" --user "$data/user"
+      --mods "$data/mods" --stub-unresolved --timeout 0)
+if [ "$base_dir" != "$update_dir" ]; then args+=(--app0-base "$base_dir"); fi
+# macOS ships bash 3.2: an empty "$@" is fine here, an empty array expansion would not be.
+exec arch -x86_64 "$bindir/driveclub-probe" "${args[@]}" "$@"

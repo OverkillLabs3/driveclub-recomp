@@ -2331,7 +2331,7 @@ void MakeBugReport() {
   const std::string system = RunCapture({"sh", "-c", "uname -a; echo; id -un; echo; "
                                                    "lspci 2>/dev/null | grep -Ei 'vga|3d' | head -4"},
                                         status);
-  std::string text = "DriveClub Recomp Linux launcher\nversion " + g_version + "\ndata " +
+  std::string text = "DriveClub Recomp launcher\nversion " + g_version + "\ndata " +
                      g_paths.data.string() + "\nupdate " + EffectiveUpdate() + "\nbase " + g.base +
                      "\n\n" + system + "\n";
   WriteFileAtomic(g_paths.data / "logs/system.txt", text);
@@ -2415,7 +2415,11 @@ void OpenPath(const fs::path& path) {
   const pid_t pid = fork();
   if (pid == 0) {
     setsid();
+#ifdef __APPLE__
+    execlp("open", "open", text.c_str(), (char*)nullptr);
+#else
     execlp("xdg-open", "xdg-open", text.c_str(), (char*)nullptr);
+#endif
     _exit(127);
   }
   if (pid < 0) SetStatus("Could not open the folder.", true);
@@ -3499,8 +3503,13 @@ void DrawHeader() {
   const ImVec2 version_size = ImGui::CalcTextSize(version.c_str());
   ImGui::SetCursorScreenPos(ImVec2(pos.x + size.x - kMargin - version_size.x, pos.y + 26));
   ImGui::TextColored(kMuted, "%s", version.c_str());
-  ImGui::SetCursorScreenPos(ImVec2(pos.x + size.x - kMargin - ImGui::CalcTextSize("APPIMAGE").x, pos.y + 48));
-  ImGui::TextColored(kMuted, "APPIMAGE");
+#ifdef __APPLE__
+  constexpr const char* kPlatform = "MACOS";
+#else
+  constexpr const char* kPlatform = "APPIMAGE";
+#endif
+  ImGui::SetCursorScreenPos(ImVec2(pos.x + size.x - kMargin - ImGui::CalcTextSize(kPlatform).x, pos.y + 48));
+  ImGui::TextColored(kMuted, "%s", kPlatform);
   ImGui::PopFont();
 
   draw->AddLine(ImVec2(pos.x, pos.y + kHeaderH - 1), ImVec2(pos.x + size.x, pos.y + kHeaderH - 1),

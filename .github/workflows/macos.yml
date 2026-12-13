@@ -59,18 +59,19 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           SKIP_BUILD=1 bash packaging/macos/package.sh "$version"
 
-      # The package must work from another place with the build tree gone: unzip it elsewhere and run the
+      # The app must work from another place with the build tree gone: copy it out of the image and run the
       # programs that need no game files.
-      - name: Smoke-test the package
+      - name: Smoke-test the app
         run: |
-          mkdir -p "$RUNNER_TEMP/smoke"
-          ditto -x -k release/driveclub-recomp-*-macos.zip "$RUNNER_TEMP/smoke"
-          pkg=$(ls -d "$RUNNER_TEMP"/smoke/driveclub-recomp-*-macos)
+          hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/dmg" release/driveclub-recomp-*-macos.dmg
+          ditto "$RUNNER_TEMP/dmg/DriveClub.app" "$RUNNER_TEMP/smoke/DriveClub.app"
+          hdiutil detach "$RUNNER_TEMP/dmg"
+          app="$RUNNER_TEMP/smoke/DriveClub.app"
+          codesign --verify --deep --strict "$app"
           mv out "$RUNNER_TEMP/out-moved"
-          cd "$pkg"
-          ls -la bin Frameworks | head -60
-          arch -x86_64 bin/driveclub-prepare --help >/dev/null 2>&1 || arch -x86_64 bin/driveclub-prepare 2>&1 | head -3 || true
-          VK_DRIVER_FILES="$PWD/bin/MoltenVK_icd.json" arch -x86_64 bin/driveclub-probe --vulkan-only 2>&1 | tail -5 || true
+          res="$app/Contents/Resources"
+          "$app/Contents/MacOS/DriveClub" --version
+          VK_DRIVER_FILES="$res/usr/bin/MoltenVK_icd.json" arch -x86_64 "$res/usr/bin/driveclub-probe" --vulkan-only 2>&1 | tail -5 || true
           mv "$RUNNER_TEMP/out-moved" "$GITHUB_WORKSPACE/out"
 
       - name: Upload the package
@@ -78,8 +79,8 @@ jobs:
         with:
           name: driveclub-recomp-${{ steps.package.outputs.version }}-macos
           path: |
-            release/driveclub-recomp-*-macos.zip
-            release/driveclub-recomp-*-macos.zip.sha256
+            release/driveclub-recomp-*-macos.dmg
+            release/driveclub-recomp-*-macos.dmg.sha256
           if-no-files-found: error
 
       - name: Build log on failure
