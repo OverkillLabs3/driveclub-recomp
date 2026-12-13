@@ -25,8 +25,36 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # The runner already has cmake, ninja and pkg-config. Homebrew has no prebuilt glslang or Boost for Intel
+      # Macs and spends an hour compiling them, so only the two bottled packages come from it.
       - name: Install build tools
-        run: brew install cmake ninja pkg-config nasm glslang boost nlohmann-json
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_UPGRADE: 1
+        run: brew install nasm nlohmann-json
+
+      - name: Cache glslang and the Boost headers
+        uses: actions/cache@v4
+        with:
+          path: out/tools
+          key: macos-tools-glslang-16.7.0-boost-1.92.0
+
+      - name: Fetch glslang and the Boost headers
+        run: |
+          if [ ! -x out/tools/glslang/bin/glslang ]; then
+            git clone -q --depth 1 -b 16.7.0 https://github.com/KhronosGroup/glslang.git "$RUNNER_TEMP/glslang"
+            cmake -S "$RUNNER_TEMP/glslang" -B "$RUNNER_TEMP/glslang-build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+              -DENABLE_OPT=OFF -DGLSLANG_TESTS=OFF -DCMAKE_INSTALL_PREFIX="$PWD/out/tools/glslang" >/dev/null
+            cmake --build "$RUNNER_TEMP/glslang-build" --target install >/dev/null
+          fi
+          if [ ! -f out/tools/boost/version.hpp ]; then
+            curl -sfL -o "$RUNNER_TEMP/boost.tar.gz" https://archives.boost.io/release/1.92.0/source/boost_1_92_0.tar.gz
+            echo "c4a3b310ddd2472416e091067166b0713be97c63f38c212c484ada022fd296ce  $RUNNER_TEMP/boost.tar.gz" | shasum -a 256 -c -
+            mkdir -p out/tools
+            tar -xzf "$RUNNER_TEMP/boost.tar.gz" -C out/tools --strip-components=1 boost_1_92_0/boost
+          fi
+          ln -sfn "$PWD/out/tools/boost" "$(brew --prefix)/include/boost"
+          echo "$PWD/out/tools/glslang/bin" >> "$GITHUB_PATH"
 
       - name: Show toolchain
         run: |
