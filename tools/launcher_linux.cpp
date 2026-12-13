@@ -1940,17 +1940,18 @@ void DrawBrowser() {
     if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) BrowserGo(g_browser.dir.parent_path());
     ImGui::PopStyleColor();
   }
+  fs::path enter;  // entered after the loop: BrowserGo rebuilds the list being walked
   for (const fs::path& dir : g_browser.entries) {
     const std::string label = dir.filename().string();
     const bool selected = !g_browser.selected.empty() && SamePath(dir, g_browser.selected);
     ImGui::Selectable(label.c_str(), selected, ImGuiSelectableFlags_AllowDoubleClick);
     if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) {
-      g_browser.selected = dir;
-      BrowserGo(dir);
+      enter = dir;
     } else if (ImGui::IsItemClicked()) {
       g_browser.selected = dir;
     }
   }
+  if (!enter.empty()) BrowserGo(enter);
   ImGui::EndChild();
   ImGui::PopStyleColor();
   if (!g_browser.error.empty()) ImGui::TextColored(kBad, "%s", g_browser.error.c_str());
