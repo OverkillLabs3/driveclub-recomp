@@ -24,15 +24,20 @@ static u32 ShaderBinaryVersion() {
         const char* lds = std::getenv("BB_LDS_BOUNDS");
         const char* wide = std::getenv("BB_WIDE_LOADS");
         const char* motion_log = std::getenv("BB_MOTION_SELECT_LOG");
+        const char* no_fma = std::getenv("BB_SPIRV_NO_FMA");
+        const char* manual_interp = std::getenv("BB_MANUAL_INTERP");
         // 82: four-phase convex repeat sampling without the coarsest-mip mean/gain.
         // 83: vehicle motion vectors for DLSS (the motion shaders changed).
-        return (83u << 16) +
+        // 84: Fragment/Compute FFMA contraction, HW interpolation on NVIDIA, LegacyMul fast-path.
+        return (84u << 16) +
                (BbSettings::Get().startup_texture_repetition ? 1024u : 0u) +
                (nan && std::atoi(nan) != 0 ? 1u : 0u) +
                (undef && std::atoi(undef) != 0 ? 2u : 0u) +
                (motion_log && motion_log[0] == '1' ? 4u : 0u) +
                (lds && lds[0] == '0' ? 8u : 0u) +
                (std::getenv("DR_NO_WAVE_FIX") ? 16u : 0u) +
+               (no_fma && no_fma[0] == '1' ? 32u : 0u) +
+               (manual_interp && manual_interp[0] == '1' ? 64u : 0u) +
                (!wide || !wide[0] || wide[0] == '1' ? 512u : 0u);
     }();
     return version;

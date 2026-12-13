@@ -39,6 +39,15 @@ public:
         WriteTimestamp(key);
     }
 
+    /// Synchronous variant when the caller already holds the synced command buffer.
+    template <typename Describe>
+    void MarkDirect(vk::CommandBuffer cmdbuf, u64 key, Describe&& describe) {
+        if (!described.contains(key)) {
+            described.emplace(key, describe());
+        }
+        WriteTimestampDirect(cmdbuf, key);
+    }
+
     /// The label of the open segment, for Resume after a nested segment (transfers).
     [[nodiscard]] u64 Current() const noexcept {
         return current;
@@ -59,6 +68,7 @@ public:
 private:
     GpuProfiler(const Instance& instance, Scheduler& scheduler);
     void WriteTimestamp(u64 key);
+    void WriteTimestampDirect(vk::CommandBuffer cmdbuf, u64 key);
     void Collect(u32 slice);
     void Print();
 

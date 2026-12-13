@@ -16,8 +16,6 @@ layout(binding = 2, std430) readonly buffer Objects { uint object_data[]; };
 layout(binding = 3) uniform texture2D gbuffer_tex; // RGBA8; alpha * 255, low 6 bits: object
 layout(binding = 4) uniform texture2D depth_tex;   // D32, reversed (1 = near)
 layout(binding = 5, rg16f) uniform writeonly image2D motion_img;
-// The depth as it is now, for frame generation (the game may reuse its target).
-layout(binding = 6, r32f) uniform writeonly image2D depth_copy_img;
 
 layout(push_constant) uniform Constants {
     vec2 size;      // pixels
@@ -45,10 +43,8 @@ void main() {
     }
     // Depth was rasterised through a shifted viewport: the unjittered position, and no jitter
     // in the motion vectors.
-    const vec2 uv = (vec2(pixel) + 0.5) / size - jitter / size;
+    const vec2 uv = (vec2(pixel) + 0.5 - jitter) / size;
     const float depth = texelFetch(depth_tex, pixel, 0).r;
-    // Frame generation takes 0 at the near plane: with the infinite far plane, 1 - depth.
-    imageStore(depth_copy_img, pixel, vec4(1.0 - depth));
     const uint object = uint(texelFetch(gbuffer_tex, pixel, 0).a * 255.0 + 0.5) & 63u;
 
     const float ray_x = (Fr(76u) * uv.x + Fr(78u)) * Fr(94u) + Fr(92u);
@@ -65,30 +61,16 @@ void main() {
     const float view_y = z * ray_y;
     const float view_w = sky ? 0.0 : 1.0;
 
-    // Camera / static world motion (object 0)
-    const vec4 cam_col_x = Row(16u), cam_col_y = Row(20u), cam_col_z = Row(24u),
-               cam_col_w = Row(28u);
-    const vec4 cam_clip = view_x * cam_col_x + view_y * cam_col_y - z * cam_col_z + view_w * cam_col_w;
-    vec2 cam_motion = vec2(0.0);
-    if (cam_clip.w > 1e-5) {
-        const vec2 prev_cam_uv =
-            vec2(Ca(100u), Ca(101u)) * cam_clip.xy / cam_clip.w + vec2(Ca(102u), Ca(103u));
-        cam_motion = (prev_cam_uv - uv) * size;
-    }
-
-    vec2 motion = cam_motion;
-    if (object > 0u && !sky) {
-        const uint base = object * 48u;
-        const vec4 col_x = Row(base + 16u), col_y = Row(base + 20u), col_z = Row(base + 24u),
-                   col_w = Row(base + 28u);
-        const vec4 prev_clip = view_x * col_x + view_y * col_y - z * col_z + col_w;
-        if (prev_clip.w > 1e-5) {
-            const vec2 prev_uv =
-                vec2(Ca(100u), Ca(101u)) * prev_clip.xy / prev_clip.w + vec2(Ca(102u), Ca(103u));
-            motion = (prev_uv - uv) * size;
-        } else {
-            motion = vec2(0.0);
-        }
+    // Single transform lookup: object 0 for static world/sky, object * 48 for moving vehicles.
+    const uint base = (!sky && object > 0u) ? (object * 48u) : 0u;
+    const vec4 col_x = Row(base + 16u), col_y = Row(base + 20u), col_z = Row(base + 24u),
+               col_w = Row(base + 28u);
+    const vec4 prev_clip = view_x * col_x + view_y * col_y - z * col_z + view_w * col_w;
+    vec2 motion = vec2(0.0);
+    if (prev_clip.w > 1e-5) {
+        const vec2 prev_uv =
+            vec2(Ca(100u), Ca(101u)) * prev_clip.xy / prev_clip.w + vec2(Ca(102u), Ca(103u));
+        motion = (prev_uv - uv) * size;
     }
 
     if (any(isnan(motion)) || any(isinf(motion))) {

@@ -333,15 +333,23 @@ PipelineCache::PipelineCache(const Instance& instance_, Scheduler& scheduler_,
             instance_.IsAmdShaderExplicitVertexParameterSupported(),
         .supports_fragment_shader_barycentric = instance_.IsFragmentShaderBarycentricSupported(),
         .supports_shader_subgroup_clock = instance_.IsShaderSubgroupClockSupported(),
-        .needs_manual_interpolation = instance.IsFragmentShaderBarycentricSupported() &&
-                                      instance.GetDriverID() == vk::DriverId::eNvidiaProprietary,
-        // bbport: older NVIDIA (Pascal) has no barycentrics; BB_INTERP_INT_FIX=0/1 overrides.
+        // Use hardware fixed-function interpolation + integer-interpolation fix on NVIDIA instead
+        // of software PerVertexKHR interpolation (avoids ~32 ALU ops + 3x attribute registers per
+        // vec4). BB_MANUAL_INTERP=1 restores software barycentric interpolation.
+        .needs_manual_interpolation = [&] {
+            const char* env = std::getenv("BB_MANUAL_INTERP");
+            return env && env[0] == '1' && instance.IsFragmentShaderBarycentricSupported() &&
+                   instance.GetDriverID() == vk::DriverId::eNvidiaProprietary;
+        }(),
+        // bbport: BB_INTERP_INT_FIX=0/1 overrides.
         .needs_integer_interpolation_fix = [&] {
             if (const char* env = std::getenv("BB_INTERP_INT_FIX")) {
                 return env[0] == '1';
             }
-            return !instance.IsFragmentShaderBarycentricSupported() &&
-                   instance.GetDriverID() == vk::DriverId::eNvidiaProprietary;
+            const char* manual = std::getenv("BB_MANUAL_INTERP");
+            const bool manual_on = manual && manual[0] == '1' &&
+                                   instance.IsFragmentShaderBarycentricSupported();
+            return !manual_on && instance.GetDriverID() == vk::DriverId::eNvidiaProprietary;
         }(),
         // The game shares workgroup memory between the 64 lanes of a wave without barriers, which holds on
         // the console because they run in lockstep. A host compiler is free to reorder those loads and stores

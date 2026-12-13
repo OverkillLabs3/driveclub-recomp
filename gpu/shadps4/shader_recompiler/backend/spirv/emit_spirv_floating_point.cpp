@@ -8,7 +8,17 @@
 namespace Shader::Backend::SPIRV {
 
 Id Decorate(EmitContext& ctx, IR::Inst* inst, Id op) {
-    ctx.Decorate(op, spv::Decoration::NoContraction);
+    // Keep NoContraction on geometry-producing stages (Vertex/Tess/Geometry) so depth-prepass and
+    // color-pass positions remain invariant, while allowing Fragment and Compute shaders to fuse
+    // FMul + FAdd into FFMA. BB_SPIRV_NO_FMA=1 restores global NoContraction.
+    static const bool force_no_contraction = [] {
+        const char* env = std::getenv("BB_SPIRV_NO_FMA");
+        return env && env[0] == '1';
+    }();
+    if (force_no_contraction ||
+        (ctx.sw_stage != SwStage::Fragment && ctx.sw_stage != SwStage::Compute)) {
+        ctx.Decorate(op, spv::Decoration::NoContraction);
+    }
     return op;
 }
 

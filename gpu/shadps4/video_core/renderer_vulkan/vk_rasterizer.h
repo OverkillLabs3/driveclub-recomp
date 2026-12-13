@@ -442,6 +442,11 @@ private:
     /// since other work (the UI starts: the picture before it is the HUD-less frame).
     VideoCore::ImageId fg_depth{};
     u64 fg_depth_area = 0;
+    /// Dead-TAA tracking: when DriveAA replaces a maskless 6-image TAA dispatch, the immediate
+    /// follow-up history copy (output+depth -> hist_color+hist_depth) is also dead work.
+    VideoCore::ImageId dead_taa_output{};
+    VideoCore::ImageId dead_taa_hist_color{};
+    VideoCore::ImageId dead_taa_hist_depth{};
     /// HDR output: a 3D scene since the last display draw; the next display draw (the UI's first)
     /// copies the display buffer first; the copies, one per display buffer.
     bool hdr_scene = false, hdr_capture_next = false, hdr_capture_pending = false;
