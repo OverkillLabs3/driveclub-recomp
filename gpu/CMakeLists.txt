@@ -16,7 +16,8 @@ add_compile_options(-fno-omit-frame-pointer)
 # Apple's libc++ keeps std::jthread and std::stop_token behind this flag.
 if (APPLE)
     add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-fexperimental-library>)
-    add_link_options(-fexperimental-library)
+    # Room for package.sh to rewrite library names and rpaths.
+    add_link_options(-fexperimental-library -Wl,-headerpad_max_install_names)
 endif()
 
 # bbport: link-time optimization (BB_LTO, default on) and profile-guided optimization

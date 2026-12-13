@@ -71,10 +71,10 @@ runtime=(src/runtime*.c)
 "$CC" "${cflags[@]}" "${includes[@]}" -I. -Isrc src/probe.c "${runtime[@]}" src/vulkan_smoke.c src/compat_macos.c \
     out/libatrac9.a -Lout/gpu -lbbgpu \
     -Wl,-rpath,@executable_path/gpu -Wl,-rpath,@executable_path/../Frameworks -Wl,-rpath,"$deps/lib" \
-    -Wl,-export_dynamic "${libraries[@]}" -lm -o out/driveclub-probe
+    -Wl,-export_dynamic -Wl,-headerpad_max_install_names "${libraries[@]}" -lm -o out/driveclub-probe
 
 "$CXX" -arch $arch -std=c++20 -O2 -g -Wall -Wextra -Ilauncher tools/prepare_cli.cpp launcher/prepare.cpp \
-    -o out/driveclub-prepare
+    -Wl,-headerpad_max_install_names -o out/driveclub-prepare
 
 imgui=gpu/third_party/imgui
 "$CXX" -arch $arch -std=c++20 -O2 -g -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers \
@@ -82,7 +82,7 @@ imgui=gpu/third_party/imgui
     tools/launcher_linux.cpp tools/unlock_linux.cpp launcher/prepare.cpp \
     "$imgui/imgui.cpp" "$imgui/imgui_draw.cpp" "$imgui/imgui_tables.cpp" "$imgui/imgui_widgets.cpp" \
     "$imgui/backends/imgui_impl_sdl3.cpp" "$imgui/backends/imgui_impl_sdlrenderer3.cpp" \
-    "${sdl_cflags[@]}" "${sdl_libs[@]}" -Wl,-rpath,"$deps/lib" -pthread -o out/driveclub-launcher
+    "${sdl_cflags[@]}" "${sdl_libs[@]}" -Wl,-rpath,"$deps/lib" -pthread -Wl,-headerpad_max_install_names -o out/driveclub-launcher
 
 # The video core points the Vulkan loader at the executable's folder on macOS (vk_platform.cpp).
 # Replaced only when it changed, and by rename: copying over the file a running game has mapped
