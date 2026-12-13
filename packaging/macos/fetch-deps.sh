@@ -223,7 +223,7 @@ if ! done_mark "sdl3-$sdl3_version"; then
     archive=$cache/SDL3-$sdl3_version.tar.gz
     fetch "https://github.com/libsdl-org/SDL/releases/download/release-$sdl3_version/SDL3-$sdl3_version.tar.gz" "$archive"
     unpack "$archive" "$src/SDL3"
-    cmake_x86 "$src/SDL3" "$src/SDL3-build" -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TESTS=OFF \
+    cmake_x86 "$src/SDL3" "$src/build-SDL3" -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TESTS=OFF \
         -DSDL_EXAMPLES=OFF -DSDL_INSTALL_TESTS=OFF
     mark "sdl3-$sdl3_version"
 fi
