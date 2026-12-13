@@ -20,6 +20,7 @@ esac
 # BB_EXTRA_FLAGS allows optional microarchitecture tuning (e.g. "-march=ivybridge -mtune=ivybridge").
 cmake -S gpu -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBB_PGO="${BB_PGO:-off}" \
     -DBB_DIAGNOSTICS="$diagnostic" -DBB_LTO="${BB_LTO:-OFF}" -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+    -DBB_STREAMLINE_SDK="${BB_STREAMLINE_SDK:-}" \
     -DCMAKE_C_FLAGS="-ffile-prefix-map=$root=. ${BB_EXTRA_FLAGS:-}" \
     -DCMAKE_CXX_FLAGS="-ffile-prefix-map=$root=. ${BB_EXTRA_FLAGS:-}" >/dev/null
 if ! ninja -C "$build" DriveClubGame > "$build-build.log" 2>&1; then

@@ -19,6 +19,11 @@ This produces `out/DriveClubGame.exe` without diagnostic capture/profiling code.
 For a separate diagnostic executable, use `BB_DIAGNOSTICS=ON bash build.sh`; see
 [Runtime diagnostics builds](docs/runtime-diagnostics.md).
 
+For the optional Streamline path used by MFG Unlocker on RTX 20 and 30, build
+with `BB_STREAMLINE_SDK=<unpacked Streamline SDK directory> bash build.sh`.
+The path uses the headers from [Streamline 2.14.16](https://github.com/NVIDIA-RTX/Streamline/releases/tag/v2.14.16)
+and loads the runtime only when an MFG Unlocker mode is selected.
+
 ## Release
 
     bash packaging/package.sh 1.0

@@ -31,6 +31,7 @@
 #include "imgui_impl_vulkan.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_scheduler.h"
+#include "video_core/renderer_vulkan/vk_streamline_fg.h"
 
 // DejaVu Sans (Cyrillic), embedded (third_party/fonts, Bitstream Vera license).
 #ifdef _WIN32
@@ -664,6 +665,7 @@ void FpsCounter() {
     {
         auto& s = BbSettings::Get();
         const auto text_now = std::chrono::steady_clock::now();
+        const bool streamline = Vulkan::StreamlineFg::MaxGenerated() != 0;
         const bool expanded = SceneDebug::Enabled() && SceneDebug::expanded.load();
         static float text_frame_ms = 0, text_game_fps = 0;
         static FrameTimingStats::Lows lows;
@@ -673,7 +675,8 @@ void FpsCounter() {
             expanded != last_expanded) {
             last_text_update = text_now;
             last_expanded = expanded;
-            text_frame_ms = frame_ms_avg;
+            text_frame_ms = streamline ? frame_ms_avg / (1 + s.frame_gen_now.load())
+                                       : frame_ms_avg;
             text_game_fps = s.game_fps.load();
             if (expanded) lows = SceneDebug::frame_stats.Get(text_now);
         }
@@ -726,10 +729,19 @@ void FpsCounter() {
         if (s.frame_gen != BbSettings::FrameGenOff) {
             if (s.frame_gen_paused) {
                 ImGui::Text("Frame generation: paused  (F8 on)");
+            } else if (streamline) {
+                const int generated = s.frame_gen_now.load();
+                if (generated > 0) {
+                    ImGui::Text("Frame generation: DLSS MFG %dx  (F8 pause)", generated + 1);
+                } else {
+                    ImGui::TextUnformatted("Frame generation: DLSS MFG waiting  (F8 pause)");
+                }
             } else {
                 ImGui::Text("Frame generation: %s %dx  (F8 pause, Ctrl+F8 pacing: %s)",
                             s.frame_gen == BbSettings::FrameGenDlss ? "DLSS" : "FSR 3.1",
-                            s.frame_gen == BbSettings::FrameGenDlss ? s.frame_gen_multiplier.load() : 2,
+                            s.frame_gen == BbSettings::FrameGenDlss
+                                ? std::min(s.frame_gen_multiplier.load(), s.dlssg_max_multiplier.load())
+                                : 2,
                             s.fg_pacing_gpu ? "GPU timing" : "standard");
             }
         }

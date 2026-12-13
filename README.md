@@ -9,7 +9,7 @@ The source code is in this repository and the build is on the [Releases](../../r
 ## Join our Discord community: https://discord.gg/62b8jceumR
 
 ## Planned for the next major release
-- **DLSS/FSR Frame Generation, DLSS up to 4X, FSR up to 2X**
+- **FSR Frame Generation and higher DLSS Frame Generation multipliers**
 - **Public online lobby** (being tested on our Discord first)
 - **Further performance and stability improvements**
 
@@ -130,6 +130,16 @@ The settings are kept in `default.ini` (`wheel_ffb_physics_*`), and the game pic
 The **Field of view** slider on the **Assists and view** page sets the view from 50% to 150% of the game's own, for every camera. While playing, **F5** narrows it and **F6** widens it in 5% steps; the new value shows at the top of the screen and is kept for the next start (`data\user\camera.ini`). At 100% the view is left as the game and the patches have it. Any other value counts from the game's own view and takes the place of the widescreen field-of-view fix (which is about 131%).
 
 Tested with a Moza R3, a Fanatec 8 Nm direct drive base with ClubSport Pedals and a Fanatec handbrake plugged into the pedals, and a Logitech Driving Force Shifter. On some PCs Windows takes a long time to list game controllers; the game then starts later and pauses when a controller is plugged in while it runs.
+
+## Frame generation on Windows
+
+On Windows, **Graphics → Frame rate → Frame generation (experimental)** offers **DLSS (2x)** on GeForce RTX 40 or newer in SDR. It starts off by default. **F8** pauses or resumes interpolation in the game.
+
+### Optional MFG Unlocker
+
+Place [MFG Unlocker 1.7.3](https://github.com/dashdogy/MFG-Unlocker/releases/tag/v1.7.3) in `runtime/MFGUnlocker.dll` with a compatible NVIDIA `nvngx_dlssg.dll` in `runtime/`. Restart the launcher and select **DLSS MFG (3x)** or **DLSS MFG (4x)**. These modes load the optional module. The tested combination on RTX 4050 used NVIDIA 310.9.16 and driver 621.01.
+
+The experimental RTX 20/30 path requires a [Streamline-enabled build](BUILDING.md#game-runtime). Copy `sl.interposer.dll`, `sl.common.dll`, `sl.dlss_g.dll`, `sl.pcl.dll`, `sl.reflex.dll` and `nvngx_dlssg.dll` from Streamline 2.14.16 to `runtime/streamline/`. Match the game output aspect ratio to the window or fullscreen display. This Vulkan path has been verified on RTX 4050. RTX 20/30 hardware testing is pending.
 
 ## Settings
 The window that opens when you start `DriveClub.exe` has every setting. Press **Play** to save them; they are kept for later starts.
