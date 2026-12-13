@@ -239,6 +239,8 @@ By hand, the same files are in the `logs` folder:
 Also say what you were doing when it happened (menu, loading, which event and car).
 
 ## Credits
+Built on [bbport](https://github.com/deadinside28/bloodborne_pc) by deadinside28, with its [Windows port](https://github.com/Supermedo/bloodborne_pc) by Supermedo, and on the [shadPS4](https://github.com/shadps4-emu/shadPS4) emulator, whose video core and system libraries this project uses.
+
 The community patches for DriveClub are by Kravickas, TonySSS, ZipperedRain, kalaposfos, squidbus, illusion and u/Charlie_Muggins.
 
 Also used: [SDL3](https://github.com/libsdl-org/SDL) and [FFmpeg](https://ffmpeg.org).
