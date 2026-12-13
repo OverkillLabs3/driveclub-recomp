@@ -79,7 +79,7 @@ while [ "$changed" = 1 ]; do
             esac
             base=${dep##*/}
             [ "$base" = "${f##*/}" ] && continue
-            if [ ! -f "$pkg/usr/Frameworks/$base" ] && [ ! -f "$pkg/usr/bin/$base" ]; then
+            if [ ! -f "$pkg/usr/Frameworks/$base" ] && [ ! -f "$pkg/usr/bin/$base" ] && [ ! -f "$pkg/usr/bin/gpu/$base" ]; then
                 src=$(find -L "$deps" -name "$base" -type f 2>/dev/null | head -1 || true)
                 [ -n "$src" ] || { echo "Cannot find $dep (needed by ${f#"$pkg"/})." >&2; exit 1; }
                 cp -L "$src" "$pkg/usr/Frameworks/$base"
