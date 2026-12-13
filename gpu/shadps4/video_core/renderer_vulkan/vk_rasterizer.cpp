@@ -4953,10 +4953,10 @@ void Rasterizer::UpdateDynamicState(const GraphicsPipeline* pipeline, const bool
                 std::array<vk::SampleLocationEXT, 8> locs{};
                 const u32 n = std::min(count, 8u);
                 if (word0 == 0 && word1 == 0 && count == 4) {
-                    locs[0] = {0.25f, 0.25f};
-                    locs[1] = {0.75f, 0.25f};
-                    locs[2] = {0.25f, 0.75f};
-                    locs[3] = {0.75f, 0.75f};
+                    locs[0] = vk::SampleLocationEXT{0.25f, 0.25f};
+                    locs[1] = vk::SampleLocationEXT{0.75f, 0.25f};
+                    locs[2] = vk::SampleLocationEXT{0.25f, 0.75f};
+                    locs[3] = vk::SampleLocationEXT{0.75f, 0.75f};
                 } else {
                     const auto decode_loc = [](u32 w, u32 idx) -> vk::SampleLocationEXT {
                         const u8 b = u8((w >> (idx * 8u)) & 0xFFu);
