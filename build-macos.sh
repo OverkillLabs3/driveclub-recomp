@@ -18,7 +18,7 @@ deps=${BB_DEPS_DIR:-$PWD/out/deps-macos}
 # shellcheck disable=SC1090
 . "$deps/deps.env"
 arch=x86_64
-export MACOSX_DEPLOYMENT_TARGET=${MACOSX_DEPLOYMENT_TARGET:-13.0}
+export MACOSX_DEPLOYMENT_TARGET=${MACOSX_DEPLOYMENT_TARGET:-13.3}
 CC=${CC:-clang}
 CXX=${CXX:-clang++}
 for tool in cmake ninja pkg-config; do
