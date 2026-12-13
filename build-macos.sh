@@ -45,7 +45,7 @@ cmake -S gpu -B "$gpu_dir" -G Ninja \
     -DCMAKE_C_FLAGS="-ffile-prefix-map=$PWD=." \
     -DCMAKE_CXX_FLAGS="-ffile-prefix-map=$PWD=." >/dev/null
 echo "GPU library: $("$CXX" --version | head -1), $arch"
-if ! ninja -C "$gpu_dir" bbgpu > "$gpu_dir-build.log" 2>&1; then
+if ! ninja -k 0 -C "$gpu_dir" bbgpu > "$gpu_dir-build.log" 2>&1; then
     grep -v '^[[]' "$gpu_dir-build.log" | grep -E 'error|Error' -A3 | head -60 >&2
     echo "GPU library build failed (full log: $gpu_dir-build.log)" >&2
     exit 1

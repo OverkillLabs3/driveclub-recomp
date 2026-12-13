@@ -65,13 +65,22 @@ jobs:
 
       # SDL3, a minimal FFmpeg, MoltenVK and the other libraries are built from source: cached.
       - name: Cache dependencies
-        uses: actions/cache@v4
+        id: deps
+        uses: actions/cache/restore@v4
         with:
           path: out/deps-macos
           key: macos-deps-${{ runner.os }}-${{ hashFiles('packaging/macos/fetch-deps.sh', 'patches/moltenvk/**') }}
 
       - name: Fetch build dependencies
         run: bash packaging/macos/fetch-deps.sh
+
+      # Saved now, so a later failing step does not rebuild them next time.
+      - name: Save dependencies
+        if: steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: out/deps-macos
+          key: ${{ steps.deps.outputs.cache-primary-key }}
 
       - name: Build the runtime
         run: bash build-macos.sh
