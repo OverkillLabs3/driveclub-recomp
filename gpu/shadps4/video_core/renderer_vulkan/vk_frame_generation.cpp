@@ -682,7 +682,7 @@ vk::ImageView FrameGenerator::Hudless(vk::Format format, vk::Extent2D& size, u64
     if (!active || !active->hudless_captured || !active->hudless_image) {
         return {};
     }
-    size = {active->hudless_width, active->hudless_height};
+    size = vk::Extent2D{active->hudless_width, active->hudless_height};
     format = HudlessViewFormat(active->hudless_format, format);
     for (const auto& view : active->hudless_views) {
         if (view.format == format) {
