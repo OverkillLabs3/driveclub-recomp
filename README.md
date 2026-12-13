@@ -1,6 +1,6 @@
 # DriveClub Recomp
 
-**DriveClub for PS4 (version 1.28), running natively on Windows and Linux.**
+**DriveClub for PS4 (version 1.28), running natively on Windows, Linux and macOS.**
 
 <img width="1920" height="1080" alt="s009 20" src="https://github.com/user-attachments/assets/4c0fe155-eae9-4c78-aa24-4a5b154e2b9f" />
 
@@ -8,8 +8,7 @@ The source code is in this repository and the build is on the [Releases](../../r
 
 ## Join our Discord community: https://discord.gg/62b8jceumR
 
-## Planned for the next major release
-- **FSR Frame Generation and higher DLSS Frame Generation multipliers**
+## Planned
 - **Public online lobby** (being tested on our Discord first)
 - **Further performance and stability improvements**
 
@@ -24,8 +23,8 @@ Nothing to install. Your own files are never modified or copied, and the folders
 
 Logs are in the `logs` folder.
 
-### Linux (x86_64)
-The AppImage is built by the [AppImage workflow](.github/workflows/appimage.yml), or locally with
+### Linux (x86_64 and ARM, experimental)
+Download the `x86_64` or `aarch64` AppImage from the [Releases](../../releases) page, or build it with
 `bash packaging/appimage/build-appimage.sh <version>` (see [BUILDING.md](BUILDING.md#linux-x86_64)).
 It uses the same game dumps and keeps its settings, prepared image, saves and logs in a
 `data/` folder beside the AppImage whenever that folder is writable (otherwise in
@@ -38,11 +37,20 @@ or set `DRIVECLUB_UPDATE_DIR` and `DRIVECLUB_BASE_DIR`. The choice is stored in 
 beside the AppImage; `DRIVECLUB_DATA_DIR` overrides it, and a `portable` marker selects `data/`
 when no folder has been chosen.
 
+### macOS (Apple silicon, experimental)
+1. Download the `.dmg` from the [Releases](../../releases) page and drag **DriveClub** to Applications.
+2. The app is not notarized. After macOS blocks the first start, open **System Settings**, **Privacy & Security** and press **Open Anyway**.
+3. Install Rosetta 2 if it is missing: `softwareupdate --install-rosetta --agree-to-license`.
+4. Open DriveClub, choose your two game folders in the launcher and press **Play**.
+
+Saves, settings and logs are in `~/Library/Application Support/driveclub-recomp`. Frame rates are low on a base M1, and effects that need geometry shaders are skipped.
+
 ## Highlights
 - The game's own x86-64 code runs directly on your CPU, with no CPU emulation. The PS4 system libraries are reimplemented and the GPU commands are translated to Vulkan, similar to Wine and DXVK
 - Playable from the menus through races, photo mode and saves, with trophies and multiplayer: private sessions with friends, and a public lobby that is being tested on our Discord
 - About 60 FPS at 4K in the heaviest scenes on our test PC (RTX 5070 Ti, Ryzen 7 5800X3D), higher in lighter ones, with an unlocked frame rate option in the launcher that keeps the game at its normal speed
 - Runs on NVIDIA, AMD and Intel graphics through Vulkan, with Resizable BAR used automatically where the driver allows it
+- Frame generation with DLSS or FSR 3.1, and HDR output
 - Keyboard racing layout and any gamepad (Xbox, PlayStation, Switch Pro, 8BitDo)
 - Steering wheels with force feedback from the car's tyre physics, pedals with clutch, an H-pattern shifter and a USB handbrake
 - DLC content (add-on cars, bikes, tours and livery decals) can be unlocked from the launcher, built from your own game files. Cars you earn by playing still unlock through normal progression
@@ -85,6 +93,8 @@ Button prompt icons can be configured in the launcher under **Driving > Controll
 | Pause | Esc / P |
 | D-pad | Arrow keys |
 | Look around | I J K L or the mouse |
+
+The launcher can turn off controller vibration and mouse steering, and on Windows the in-game shortcut keys below.
 
 F2 shows how far the clutch, brake and throttle are pressed, as bars with their percentage in the bottom left corner (a pedal at full travel is drawn bright and outlined; without a wheel it shows the gamepad's triggers). The launcher's "Show pedal inputs" turns it on at startup. Page Up and Page Down make the picture brighter or darker (the launcher's Picture card has the same brightness, contrast and gamma). F4 shows all three: each press of F4 picks the next one for Page Up and Page Down. Changes are kept for the next start. F5 and F6 narrow and widen the view. F7 turns mouse look on or off. F9 and F10 are the anti-aliasing keys above. F11 switches neural rendering off and on and Shift+F11 picks its next style. Print Screen saves a screenshot. F12 cycles the performance overlay through hidden, compact and expanded views. If the launcher enables it at startup, it starts compact. The overlay includes a raw present-time graph and rolling 60-second 1% / 0.1% low FPS (averages of the slowest frame times, after a 10-second warm-up). Text readouts refresh every 100 ms (10 Hz); FPS retains its original smoothing. Samples are collected every present, including while hidden. On supported Windows game builds it also shows the track, current time of day, time compression, resolved cloud-cover preset and current precipitation intensity. Set `BB_SCENE_OVERLAY=0` to keep only the original readouts. With HDR on, Page Up and Page Down set the HDR brightness instead. The bindings are in `data\user\input_config\default.ini` and can be changed there.
 
@@ -131,9 +141,14 @@ The **Field of view** slider on the **Assists and view** page sets the view from
 
 Tested with a Moza R3, a Fanatec 8 Nm direct drive base with ClubSport Pedals and a Fanatec handbrake plugged into the pedals, and a Logitech Driving Force Shifter. On some PCs Windows takes a long time to list game controllers; the game then starts later and pauses when a controller is plugged in while it runs.
 
-## Frame generation on Windows
+## Frame generation
 
-On Windows, **Graphics → Frame rate → Frame generation (experimental)** offers **DLSS (2x)** on GeForce RTX 40 or newer in SDR. It starts off by default. **F8** pauses or resumes interpolation in the game.
+**Graphics**, **Frame rate**, **Frame generation** in the launcher, off by default. It works in SDR and HDR.
+- **FSR 3.1 (2x):** any graphics card, AMD and Intel included.
+- **DLSS (2x):** GeForce RTX 40 or newer.
+- **DLSS (3x) and (4x):** GeForce RTX 50.
+
+**F8** pauses or resumes it in the game. It adds a little delay and works best when the game already runs at 45 FPS or more. The Linux launcher offers it too.
 
 ### Optional MFG Unlocker
 
@@ -182,7 +197,7 @@ The window that opens when you start `DriveClub.exe` has every setting. Press **
 
 **Lock to horizon** and **Camera shake** (Driving tab): keep the horizon level in corners (cockpit or all views), and lower how much the camera shakes.
 
-**Skip the hardware check:** the launcher checks that your processor and graphics card can run the game (a processor with AVX, BMI1, LZCNT and MOVBE, and Vulkan 1.3). If it ever refuses hardware that works, turn this on to start anyway.
+**Skip the hardware check:** the launcher checks that your processor and graphics card can run the game (a processor with AVX, and Vulkan 1.3). If it ever refuses hardware that works, turn this on to start anyway.
 
 ## Benchmark
 The **Benchmark** card in the launcher measures how the game runs with your settings. Choose the track, car, time of day, weather, rain and length, then press **Run benchmark**. The game starts straight into the event, the AI drives, and the game closes by itself when it is done. The launcher then shows the average frame rate and the **1% and 0.1% lows** (the average of the slowest 1% and 0.1% of frames). The result is also in `data\user\benchmark\result.txt` and `logs\launcher.log`. Under the result, the card says what the game actually ran with (render and output resolution, frame limit, anti-aliasing); point at it to see every setting.
@@ -207,11 +222,11 @@ A second line, `Benchmark: ran render=... output=... fps_limit=... aa=...`, list
 - You must supply your own, legally obtained dump of the game. No game files are included.
 - **Tested with:** DriveClub, title ID `CUSA00093`, version 1.28. The European release (`CUSA00003`) version 1.28 is accepted too and has been played less. Other versions and repacked dumps have not been tested and may not work.
 - SmartScreen may warn (*More info*, then *Run anyway*). Verify with the checksum.
-- Requires Windows 10/11 64-bit, a processor from Intel Haswell (2013) or AMD Excavator or Ryzen onward, and a graphics card with a Vulkan 1.3 driver. About 40 GB of free space is needed for the game dumps.
+- Requires Windows 10/11 64-bit, a processor with AVX (Intel from 2nd or 3rd generation Core, such as Ivy Bridge, or AMD Ryzen), and a graphics card with a Vulkan 1.3 driver. About 40 GB of free space is needed for the game dumps.
 
 ## Building from source
-See [BUILDING.md](BUILDING.md). The Linux build produces a native AppImage (`packaging/appimage/build-appimage.sh`);
-the same document lists its dependencies.
+See [BUILDING.md](BUILDING.md). The Linux build produces a native AppImage (`packaging/appimage/build-appimage.sh`) and the macOS build a disk image (`packaging/macos/package.sh`);
+the same document lists the Linux dependencies.
 
 ## Reporting problems
 Open an [issue](../../issues/new/choose) and fill in the form. **Attach the bug report**: without it an issue usually cannot be solved. In the launcher press **Save a bug report** (General tab). It makes `bug-report.zip` next to `DriveClub.exe` with everything below and your settings, and no game files. Drag that file into the issue.
