@@ -1304,12 +1304,12 @@ std::map<std::string, std::string> EnvironmentForLaunch() {
                         "; wide=" + std::to_string(g.wide) + "; aa=" + kAaName[g.aa] +
                         "; upscale=" + kUpscaleName[g.upscale] + "; hdr=" + (g.hdr ? "on" : "off") + ";";
   set("BB_SETTINGS_SUMMARY", summary);
-  if (g.detail_low) {
+  if (g.detail_low && IsFile(g_paths.data / "graphics/global.rpk")) {
     // The PS4's cull limits with Low (as seregasmith's run.sh does), and the edited global.rpk for --play.
     // Set before the player's own environment variables below, so theirs win.
     set("BB_CULL_SCALE", "1");
     set("BB_CULL_SCALE_SHADOW", "1");
-    set("BB_GRAPHICS_MODS", (g_paths.data / "graphics").string());
+    set("DC_GRAPHICS_MODS", (g_paths.data / "graphics").string());
   }
 
   if (g.launch_prefix[0] != '\0') set("DRIVECLUB_LAUNCH_PREFIX", g.launch_prefix);
@@ -1329,7 +1329,7 @@ void ApplyEnvironment(const std::map<std::string, std::string>& env) {
       "BB_ONLINE", "BB_COOP_SERVER", "BB_NP_LOCAL", "BB_PRESENT_THREAD", "BB_NEURAL",
       "BB_NR_CONFIG", "BB_FRAME_GEN_MULTIPLIER", "BB_FRAME_GEN_AUTO", "BB_FG_PACING", "DRIVECLUB_LAUNCH_PREFIX",
       "BB_ADAPTIVE_TRIGGERS", "BB_IMPULSE_TRIGGERS", "BB_TELEMETRY",
-      "DC_VIBRATION", "DC_MOUSE_STEERING", "BB_CULL_SCALE", "BB_CULL_SCALE_SHADOW", "BB_GRAPHICS_MODS"};
+      "DC_VIBRATION", "DC_MOUSE_STEERING", "BB_CULL_SCALE", "BB_CULL_SCALE_SHADOW", "DC_GRAPHICS_MODS"};
   static std::set<std::string> applied;
   for (const std::string& name : applied) {
     if (!env.count(name)) unsetenv(name.c_str());
@@ -1806,6 +1806,8 @@ void PollPrepare() {
   }
   g_preparing.store(false);
   AppendLog("prepare: ready");
+  // The Low settings depend on the file built just now.
+  if (g.detail_low && !SaveSettings()) return;
   if (LaunchGame(g_bench_pending)) {
     if (g_bench_pending)
       g_bench_running = true;
@@ -3284,7 +3286,7 @@ void GraphicsPage() {
       g.detail_low = level == 1;
       g.dirty = true;
     }
-    ImGui::TextDisabled(g.detail_low ? "Built from your game files when you press Play. By seregasmith."
+    ImGui::TextDisabled(g.detail_low ? "Built from your game files when you press Play."
                                      : "The game's own detail.");
   }
   EndCard();
