@@ -29,7 +29,9 @@ static u32 ShaderBinaryVersion() {
         // 82: four-phase convex repeat sampling without the coarsest-mip mean/gain.
         // 83: vehicle motion vectors for DLSS (the motion shaders changed).
         // 84: Fragment/Compute FFMA contraction, HW interpolation on NVIDIA, LegacyMul fast-path.
-        return (84u << 16) +
+        // 86: per-eye motion and zero parallax at infinity, separate from earlier VR caches.
+        return (86u << 16) +
+               (std::getenv("BB_VR_SHIFT_INFINITE") ? 128u : 0u) +
                (BbSettings::Get().startup_texture_repetition ? 1024u : 0u) +
                (nan && std::atoi(nan) != 0 ? 1u : 0u) +
                (undef && std::atoi(undef) != 0 ? 2u : 0u) +
