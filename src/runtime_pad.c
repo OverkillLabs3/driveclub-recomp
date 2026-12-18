@@ -311,6 +311,9 @@ static void sample_buttons(PadData *d) {
             if (SDL_GetGamepadButton(g,(SDL_GamepadButton)sdl)) d->buttons|=map[i].ps;
         }
         if (SDL_GetGamepadButton(g,SDL_GAMEPAD_BUTTON_BACK) || SDL_GetGamepadButton(g,SDL_GAMEPAD_BUTTON_TOUCHPAD)) d->buttons|=BTN_TOUCHPAD;
+        /* The game splits the touchpad into a left half (reset to track, Back) and a right half (photo mode). A pad
+           without a touchpad reaches the right half with its Share button, or Guide. */
+        if (SDL_GetGamepadButton(g,SDL_GAMEPAD_BUTTON_MISC1) || SDL_GetGamepadButton(g,SDL_GAMEPAD_BUTTON_GUIDE)) touch_click(d,1);
         d->left_x=dz_axis(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_LEFTX),0); d->left_y=dz_axis(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_LEFTY),0);
         d->right_x=dz_axis(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_RIGHTX),1); d->right_y=dz_axis(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_RIGHTY),1);
         d->l2=trigger(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_LEFT_TRIGGER)); d->r2=trigger(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_RIGHT_TRIGGER));
