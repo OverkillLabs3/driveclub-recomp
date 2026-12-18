@@ -44,7 +44,7 @@ static HCSClock hps_head_clock(const HKTRecord*r){
  if(clock.valid)return clock;if(mode==2)return(HCSClock){x.clock,t,x.elapsed,r->frame,1,1};return(HCSClock){0};
 }
 #include "head-pause-bridges.inc"
-static int hps_install(void){const char*e=camera_fix_getenv("BB_HEAD_PAUSED_CLOCK");if(!e||strcmp(e,"1"))return 0;
+static int hps_install(void){const char*e=camera_fix_getenv("DC_HEAD_PAUSED_CLOCK");if(!e||strcmp(e,"1"))return 0;
  static const unsigned char entry[]={0x55,0x48,0x89,0xe5,0x41,0x57,0x41,0x56,0x53,0x50,0xc5,0xfa,0x11,0x45,0xe4};
  static const unsigned char selected[]={0xc4,0xe1,0xfa,0x2a,0x40,0x20,0xc5,0xfa,0x59,0x05,0x49,0xbd,0x7b,0x00};
  if(runtime_image_size<0xb959bd+14||memcmp(image+0xb958d0,entry,15)||memcmp(image+0xb959bd,selected,14))return 0;unsigned char*g=VirtualAlloc(NULL,29,MEM_COMMIT|MEM_RESERVE,PAGE_EXECUTE_READWRITE);if(!g)return 0;memcpy(g,entry,15);hps_jump(g+15,(uintptr_t)image+0xb958df);hps_entry_gateway=(uintptr_t)g;hps_scale=(uintptr_t)image+0x1351714;hps_selected_resume=(uintptr_t)image+0xb959cb;

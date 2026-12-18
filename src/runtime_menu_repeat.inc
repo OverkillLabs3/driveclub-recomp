@@ -1,4 +1,4 @@
-/* 1.28 menu key-repeat timing correction. BB_MENU_NAV_REPEAT_FIX=0 disables it. */
+/* 1.28 menu key-repeat timing correction. DC_MENU_NAV_REPEAT_FIX=0 disables it. */
 #ifdef _WIN32
 typedef void (ABI *MenuReadButtons)(void *, void *);
 static MenuReadButtons menu_repeat_original;
@@ -55,7 +55,7 @@ static void menu_repeat_jump(unsigned char *code, uintptr_t target) {
     memcpy(code,prefix,6); memcpy(code+6,&target,8);
 }
 static void menu_repeat_install(void) {
-    const char *enabled=getenv("BB_MENU_NAV_REPEAT_FIX");
+    const char *enabled=getenv("DC_MENU_NAV_REPEAT_FIX");
     if (enabled && atoi(enabled)==0) return;
     const size_t offset=0x28e630;
     static const unsigned char expected[]={0x55,0x48,0x89,0xe5,0x41,0x57,0x41,0x56,0x41,0x54,0x53,0x48,0x83,0xec,0x10};

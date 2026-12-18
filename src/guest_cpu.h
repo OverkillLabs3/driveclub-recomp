@@ -1,11 +1,11 @@
 /* The CPU that runs the game's x86-64 code: the host CPU on x86-64 (src/runtime_cpu.c), FEXCore's
- * JIT elsewhere (cpu/, libbbcpu.so; from the bbport ARM64 port). Guest and host share one address
+ * JIT elsewhere (cpu/, libdccpu.so). Guest and host share one address
  * space either way; what differs is how control crosses between them, which goes through these calls:
  *  - host functions handed to the guest (imports, patch thunks) are wrapped by guest_cpu_host_function;
  *  - guest functions called by the host (thread entries, callbacks) go through guest_cpu_call;
  *  - guest register state at a signal is read with guest_cpu_signal_regs. */
-#ifndef BB_GUEST_CPU_H
-#define BB_GUEST_CPU_H
+#ifndef DC_GUEST_CPU_H
+#define DC_GUEST_CPU_H
 #include <stddef.h>
 #include <stdint.h>
 #ifndef _WIN32

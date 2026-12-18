@@ -1,14 +1,14 @@
-#ifndef BB_RUNTIME_H
-#define BB_RUNTIME_H
+#ifndef DC_RUNTIME_H
+#define DC_RUNTIME_H
 #include <stdint.h>
 #include <stddef.h>
 #include <string.h>
 #ifdef _WIN32
 #include "compat_win.h"
-/* No signals on Windows: the exception handler resumes the thread in bb_longjmp
- * (gpu/shim/bbport_toggles.h uses the same buffer type). */
-typedef bb_jmp_buf sigjmp_buf;
-#define sigsetjmp(buffer, save) bb_setjmp(buffer)
+/* No signals on Windows: the exception handler resumes the thread in dc_longjmp
+ * (gpu/shim/toggles.h uses the same buffer type). */
+typedef dc_jmp_buf sigjmp_buf;
+#define sigsetjmp(buffer, save) dc_setjmp(buffer)
 #else
 #include <setjmp.h>
 /* compat_win.h's sleep, for code shared with the Windows build (runtime_logiwheel.inc); runtime_kernel.c. */
@@ -77,7 +77,7 @@ void runtime_file_set_base(const char *dir);
 void runtime_file_add_mods(const char *dir);
 /* Game-file lookups that found nothing: on disk (and the time they took) and answered from memory. */
 void runtime_file_miss_stats(uint64_t *slow, uint64_t *fast, uint64_t *slow_us);
-/* Benchmark mode (BB_BENCHMARK, runtime_benchmark.c). */
+/* Benchmark mode (DC_BENCHMARK, runtime_benchmark.c). */
 void runtime_benchmark_configure(const char *user);
 const char *runtime_benchmark_guest_arg(void);
 int runtime_benchmark_marker(const char *guest);

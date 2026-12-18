@@ -1,6 +1,6 @@
-#include "../../bbport_diagnostics.h"
-// bbport: replaces shadPS4's spdlog-based logger with a small fmt sink.
-// Level from BB_GPU_LOG (trace|debug|info|warning|error; default warning).
+#include "../../diagnostics.h"
+// replaces the original spdlog-based logger with a small fmt sink.
+// Level from DC_GPU_LOG (trace|debug|info|warning|error; default warning).
 #pragma once
 #include <algorithm>
 #include <array>
@@ -19,7 +19,7 @@
 #include "common/path_util.h"
 #include "common/thread.h"
 
-// Level type keeps shadPS4's spdlog spelling so vendored callers compile unchanged.
+// Level type keeps the original spdlog spelling so vendored callers compile unchanged.
 namespace spdlog {
 enum class level : int { trace, debug, info, warn, err, critical, off };
 }
@@ -38,7 +38,7 @@ inline void Flush() {}
                                fmt::format(fmt_str __VA_OPT__(, ) __VA_ARGS__));                    \
         }                                                                                          \
     } while (false)
-#if BB_DIAGNOSTICS
+#if DC_DIAGNOSTICS
 #define LOG_TRACE(log_class, ...) LOG_GENERIC(Common::Log::Class::log_class, spdlog::level::trace, __VA_ARGS__)
 #define LOG_DEBUG(log_class, ...) LOG_GENERIC(Common::Log::Class::log_class, spdlog::level::debug, __VA_ARGS__)
 #else

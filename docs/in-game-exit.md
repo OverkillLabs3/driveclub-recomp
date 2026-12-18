@@ -104,7 +104,7 @@ The test's virtual device exists only inside that process and does not send
 controller input to Windows or other applications.
 
 For game integration, use a separate copy of the user directory with `--user`.
-The runtime's existing `BB_PAD_FILE` interface can hold/release logical controls
+The runtime's existing `DC_PAD_FILE` interface can hold/release logical controls
 without desktop input injection. Check both windowed and fullscreen rendering,
 mouse capture/restoration, remapped controller buttons, device changes, and a
 complete exit with status 0. Preserve the original save/config files; never use
@@ -136,12 +136,12 @@ status 0 and completed host GPU shutdown. No timeout termination is used.
 ## Debug-exception shutdown order
 
 A separate user dump from the 0.4.0 preview showed main waiting for the swap
-thread in `StopPresenting()`, while `bb:Present` spun in `BbCopy::WaitAsync()`.
+thread in `StopPresenting()`, while `dc:Present` spun in `DcCopy::WaitAsync()`.
 The copy pool already had `stop=true`, no workers, no pending copies and zero
 epochs: its static destructor had run before the GPU's older atexit callback.
 `WaitAll()` requires one open epoch, so using that destroyed pool cannot finish.
 
-The guest debug-exception handler now calls the idempotent `bbgpu_shutdown()`
+The guest debug-exception handler now calls the idempotent `dcgpu_shutdown()`
 before `exit(23)`, while host statics are still alive. This retains status 23 and
 the existing fatal-exception behavior. It does not resume guest execution,
 skip pending copies, detach threads or introduce a forced-exit timeout.

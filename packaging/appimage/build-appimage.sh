@@ -9,27 +9,27 @@
 #
 # Environment:
 #   APPIMAGE_VERSION   version when no argument is given (default: dev)
-#   SKIP_BUILD=1       reuse out/driveclub-probe and out/gpu/libbbgpu.so
+#   SKIP_BUILD=1       reuse out/driveclub-probe and out/gpu/libdcgpu.so
 #   APPIMAGE_COMP      squashfs compressor (default zstd)
 #   APPIMAGE_ZSTD_LEVEL, APPIMAGE_BLOCK
 #   APPIMAGE_RUNTIME   a local type-2 runtime instead of downloading it
 #   MKSQUASHFS         path to mksquashfs
-#   BB_ARCH            target architecture when cross-compiling (see build-linux.sh); STRIP its strip
+#   DC_ARCH            target architecture when cross-compiling (see build-linux.sh); STRIP its strip
 set -euo pipefail
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
 cd -- "$here"
 version=${1:-${APPIMAGE_VERSION:-dev}}
-deps=${BB_DEPS_DIR:-$PWD/out/deps}
+deps=${DC_DEPS_DIR:-$PWD/out/deps}
 if [ -f "$deps/deps.env" ]; then
     # shellcheck disable=SC1090
     . "$deps/deps.env"
 fi
-arch=${BB_ARCH:-$(uname -m)}
+arch=${DC_ARCH:-$(uname -m)}
 case $arch in
     x86_64|aarch64) ;;
     *) echo "The AppImage is built for x86_64 or aarch64 (this is $arch)." >&2; exit 1 ;;
 esac
-export BB_ARCH=$arch
+export DC_ARCH=$arch
 
 if [ "${SKIP_BUILD:-0}" != 1 ]; then
     bash build-linux.sh
@@ -37,15 +37,15 @@ fi
 probe=$here/out/driveclub-probe
 prepare=$here/out/driveclub-prepare
 launcher=$here/out/driveclub-launcher
-gpu=$here/out/gpu/libbbgpu.so
+gpu=$here/out/gpu/libdcgpu.so
 selftest=$here/out/driveclub-cpu-selftest
-cpu=$here/out/fex/libbbcpu.so
+cpu=$here/out/fex/libdccpu.so
 [ -f "$probe" ] || { echo 'Build first: bash build-linux.sh' >&2; exit 1; }
 [ -f "$prepare" ] || { echo 'Missing out/driveclub-prepare (bash build-linux.sh).' >&2; exit 1; }
 [ -f "$launcher" ] || { echo 'Missing out/driveclub-launcher (bash build-linux.sh).' >&2; exit 1; }
-[ -f "$gpu" ] || { echo 'Missing out/gpu/libbbgpu.so (bash build-linux.sh).' >&2; exit 1; }
+[ -f "$gpu" ] || { echo 'Missing out/gpu/libdcgpu.so (bash build-linux.sh).' >&2; exit 1; }
 if [ "$arch" = aarch64 ]; then
-    [ -f "$cpu" ] || { echo 'Missing out/fex/libbbcpu.so (bash build-linux.sh).' >&2; exit 1; }
+    [ -f "$cpu" ] || { echo 'Missing out/fex/libdccpu.so (bash build-linux.sh).' >&2; exit 1; }
     [ -f "$selftest" ] || { echo 'Missing out/driveclub-cpu-selftest (bash build-linux.sh).' >&2; exit 1; }
 fi
 
@@ -62,29 +62,29 @@ mkdir -p "$appdir/usr/bin" "$appdir/usr/lib/driveclub-recomp/gpu" \
 install -m755 "$probe" "$appdir/usr/bin/driveclub-probe"
 install -m755 "$prepare" "$appdir/usr/bin/driveclub-prepare"
 install -m755 "$launcher" "$appdir/usr/bin/driveclub-launcher"
-install -m755 "$gpu" "$appdir/usr/lib/driveclub-recomp/gpu/libbbgpu.so"
+install -m755 "$gpu" "$appdir/usr/lib/driveclub-recomp/gpu/libdcgpu.so"
 if [ -f "$here/out/gpu/libdriveclub_dlss.so" ]; then
     install -m755 "$here/out/gpu/libdriveclub_dlss.so" "$here"/out/gpu/libnvidia-ngx-dlss.so.* \
         "$here"/out/gpu/libnvidia-ngx-dlssg.so.* "$appdir/usr/lib/driveclub-recomp/gpu/"
     install -m644 packaging/dlss/NVIDIA-DLSS-LICENSE.txt packaging/dlss/dlss_bridge-LICENSE.txt "$docs/"
 fi
-# aarch64: the game's x86-64 code runs in FEXCore's JIT (libbbcpu.so); driveclub-cpu-selftest checks it
+# aarch64: the game's x86-64 code runs in FEXCore's JIT (libdccpu.so); driveclub-cpu-selftest checks it
 # without the game.
 if [ "$arch" = aarch64 ]; then
     mkdir -p "$appdir/usr/lib/driveclub-recomp/cpu"
-    install -m755 "$cpu" "$appdir/usr/lib/driveclub-recomp/cpu/libbbcpu.so"
+    install -m755 "$cpu" "$appdir/usr/lib/driveclub-recomp/cpu/libdccpu.so"
     install -m755 "$selftest" "$appdir/usr/bin/driveclub-cpu-selftest"
 fi
 install -m644 launcher/assets/fonts/001futura-webfont.ttf "$port/fonts/001futura-webfont.ttf"
 # RelWithDebInfo builds carry debug info; the players do not need it. Only debug sections are removed:
-# the runtime_*/guest_cpu_* exports libbbgpu resolves stay in the dynamic symbol table.
+# the runtime_*/guest_cpu_* exports libdcgpu resolves stay in the dynamic symbol table.
 strip_tool=${STRIP:-strip}
 if command -v "$strip_tool" >/dev/null; then
     "$strip_tool" --strip-debug "$appdir/usr/bin/driveclub-probe" "$appdir/usr/bin/driveclub-prepare" \
-        "$appdir/usr/bin/driveclub-launcher" "$appdir/usr/lib/driveclub-recomp/gpu/libbbgpu.so"
+        "$appdir/usr/bin/driveclub-launcher" "$appdir/usr/lib/driveclub-recomp/gpu/libdcgpu.so"
     if [ "$arch" = aarch64 ]; then
         "$strip_tool" --strip-debug "$appdir/usr/bin/driveclub-cpu-selftest" \
-            "$appdir/usr/lib/driveclub-recomp/cpu/libbbcpu.so"
+            "$appdir/usr/lib/driveclub-recomp/cpu/libdccpu.so"
     fi
 fi
 printf '%s\n' "$version" > "$port/version.txt"
@@ -106,7 +106,7 @@ install -Dm644 packaging/appimage/driveclub-recomp.png "$appdir/driveclub-recomp
 install -Dm644 packaging/appimage/driveclub-recomp.png "$appdir/.DirIcon"
 ln -s AppRun "$appdir/driveclub-recomp"
 
-# The bundled libraries. The staged GPU library comes first, so ldd resolves libbbgpu from the
+# The bundled libraries. The staged GPU library comes first, so ldd resolves libdcgpu from the
 # AppDir without copying a second copy into usr/lib.
 echo 'Bundling shared libraries ...'
 LD_LIBRARY_PATH="$appdir/usr/lib/driveclub-recomp/gpu:$appdir/usr/lib/driveclub-recomp/cpu:${LD_LIBRARY_PATH:-}" \

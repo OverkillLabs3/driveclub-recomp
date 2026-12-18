@@ -1,4 +1,4 @@
-// bbport: shadPS4 debug/profiler helpers without Tracy.
+// Debug and profiler helpers without Tracy.
 #pragma once
 #include <tracy/Tracy.hpp>
 #define BREAKPOINT __builtin_trap

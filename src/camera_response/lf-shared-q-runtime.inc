@@ -105,7 +105,7 @@ static __attribute__((naked,used)) ABI void lf_shared_q_speed_bridge(void){
 static void lf_shared_q_reset_target(void*target){AcquireSRWLockExclusive(&lf_shared_q_lock);int changed=0;for(unsigned i=0;i<64;++i)if(lf_shared_q_history[i].target==(uintptr_t)target){if(!changed++)InterlockedIncrement64(&lf_shared_q_epoch);memset(lf_shared_q_history+i,0,sizeof lf_shared_q_history[i]);}ReleaseSRWLockExclusive(&lf_shared_q_lock);}
 static void lfq_jump(unsigned char*out,uintptr_t target){const unsigned char op[]={0xff,0x25,0,0,0,0};memcpy(out,op,6);memcpy(out+6,&target,8);}
 static int lf_shared_q_install(void){
- const char*requested=camera_fix_getenv("BB_CAMERA_LF_SHARED_Q_INPUT");if(!requested||strcmp(requested,"1"))return 0;
+ const char*requested=camera_fix_getenv("DC_CAMERA_LF_SHARED_Q_INPUT");if(!requested||strcmp(requested,"1"))return 0;
  /* CD5604..CD5618 only. The native threshold branch atCD5619 remains intact.
   * RIP constants are copied with their exact original bytes to the gateway. */
  static const unsigned char expected[]={0xc5,0xfa,0x10,0x45,0x9c,0xc5,0xf8,0x54,0x05,0xef,0x62,0x68,0x00,0xc5,0xf8,0x2e,0x05,0x6b,0x63,0x68,0x00};

@@ -34,20 +34,20 @@ int main() {
     assert(saved);
     SetTextureRepetitionEnvironment();
     wchar_t value[8] = {};
-    assert(GetEnvironmentVariableW(L"BB_TEXTURE_REPETITION", value, 8) == 1);
+    assert(GetEnvironmentVariableW(L"DC_TEXTURE_REPETITION", value, 8) == 1);
     assert(value[0] == (enabled ? L'1' : L'0'));
   }
   // The environment exported by a previous Play must not pin the next Play.
-  SetEnvironmentVariableW(L"BB_TEXTURE_REPETITION", L"0");
+  SetEnvironmentVariableW(L"DC_TEXTURE_REPETITION", L"0");
   g_user_env.clear();
   SnapshotUserEnv();
   g_c[g_texture_repetition].sel = 1;
   SetTextureRepetitionEnvironment();
   wchar_t forced[8] = {};
-  GetEnvironmentVariableW(L"BB_TEXTURE_REPETITION", forced, 8);
+  GetEnvironmentVariableW(L"DC_TEXTURE_REPETITION", forced, 8);
   assert(forced[0] == L'0');
   g_user_env.clear();
-  SetEnvironmentVariableW(L"BB_TEXTURE_REPETITION", nullptr);
+  SetEnvironmentVariableW(L"DC_TEXTURE_REPETITION", nullptr);
 
   // Missing keys use only High/Ultra defaults across all legacy presets.
   for (int preset : {1, 2, 3, 4, 5, 6, 0}) {

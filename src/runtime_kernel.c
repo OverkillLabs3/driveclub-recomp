@@ -4,7 +4,7 @@
 #define _GNU_SOURCE
 #include "runtime.h"
 #include "guest_cpu.h"
-#include "gpu/bbgpu.h"
+#include "gpu/dcgpu.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -91,7 +91,7 @@ static uint64_t monotonic_ns_raw(void) {
 static int spin_backoff_enabled(void) {
     static int enabled = -1;
     if (__builtin_expect(enabled < 0, 0)) {
-        const char *env = getenv("BB_SPIN_BACKOFF");
+        const char *env = getenv("DC_SPIN_BACKOFF");
         enabled = !(env && env[0] == '0');
     }
     return enabled;
@@ -232,7 +232,7 @@ static ABI __attribute__((noreturn)) void raise_exception(uint32_t code,uint64_t
        copy pool is registered after the GPU's atexit fallback and would be
        destroyed first, while presentation can still submit a final blank frame.
        Join the GPU users while those shared resources are still alive. */
-    bbgpu_shutdown();
+    dcgpu_shutdown();
     exit(23);
 }
 static ABI int32_t print_backtrace(void) {

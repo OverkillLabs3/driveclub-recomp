@@ -261,9 +261,9 @@ static void gfo_indirect_jump(unsigned char*where,uintptr_t target){
  const unsigned char op[6]={0xff,0x25,0,0,0,0};memcpy(where,op,6);memcpy(where+6,&target,8);
 }
 static int gfo_install(void){
- const char*requested=camera_fix_getenv("BB_GFORCE_OUTPUT_TRACE");gfo_trace_enabled=requested&&!strcmp(requested,"1");
- const char*core=camera_fix_getenv("BB_GFORCE_REFERENCE");if(!gfo_trace_enabled&&(!core||strcmp(core,"1")))return 0;
- const char*oracle=camera_fix_getenv("BB_CAMERA_ACCURACY_ORACLE");if(!oracle||strcmp(oracle,"1")){
+ const char*requested=camera_fix_getenv("DC_GFORCE_OUTPUT_TRACE");gfo_trace_enabled=requested&&!strcmp(requested,"1");
+ const char*core=camera_fix_getenv("DC_GFORCE_REFERENCE");if(!gfo_trace_enabled&&(!core||strcmp(core,"1")))return 0;
+ const char*oracle=camera_fix_getenv("DC_CAMERA_ACCURACY_ORACLE");if(!oracle||strcmp(oracle,"1")){
   puts("GForceOutputTrace: isolated oracle run required; existing correction hooks left intact");return 0;
  }
  static int installed;if(installed)return 1;

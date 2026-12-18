@@ -49,8 +49,8 @@ static void trophy_texts_load(void) {
 static void trophy_announce(int trophy) {
     trophy_texts_load();
     const TrophyText *t=&trophy_texts[trophy];
-    if (t->grade) bbgpu_overlay_trophy(trophy,t->grade-1,t->name,t->text);
-    else bbgpu_overlay_trophy(trophy,3,"Trophy unlocked","");
+    if (t->grade) dcgpu_overlay_trophy(trophy,t->grade-1,t->name,t->text);
+    else dcgpu_overlay_trophy(trophy,3,"Trophy unlocked","");
 }
 static TrophyContext trophy_contexts[8];
 
@@ -62,7 +62,9 @@ static int32_t trophy_load(TrophyContext *ctx) {
     FILE *f=fopen(ctx->path,"rb");
     if (!f) return errno==ENOENT ? 0 : TROPHY_IO_ERROR;
     char magic[8];
-    int ok=fread(magic,1,8,f)==8 && !memcmp(magic,"BBTRPHY1",8) &&
+    /* Releases before 0.6 started this file with another tag; their saved trophies stay readable. */
+    static const unsigned char legacy_tag[8]={0x42,0x42,'T','R','P','H','Y','1'};
+    int ok=fread(magic,1,8,f)==8 && (!memcmp(magic,"DCTRPHY1",8) || !memcmp(magic,legacy_tag,8)) &&
            fread(ctx->ticks,sizeof(ctx->ticks),1,f)==1 && fgetc(f)==EOF && !ferror(f);
     fclose(f);
     return ok ? 0 : TROPHY_BROKEN_DATA;
@@ -85,7 +87,7 @@ static int32_t trophy_save(TrophyContext *ctx) {
     }
     FILE *f=fopen(tmp,"wb");
     if (!f) return TROPHY_IO_ERROR;
-    int ok=fwrite("BBTRPHY1",1,8,f)==8 && fwrite(ctx->ticks,sizeof(ctx->ticks),1,f)==1 &&
+    int ok=fwrite("DCTRPHY1",1,8,f)==8 && fwrite(ctx->ticks,sizeof(ctx->ticks),1,f)==1 &&
            !fflush(f) && !fsync(fileno(f));
     if (fclose(f)) ok=0;
 #ifdef _WIN32
@@ -126,9 +128,9 @@ static ABI int32_t trophy_handle(int32_t *handle) { if (!handle) return TROPHY_I
 static ABI int32_t trophy_destroy_handle(int32_t handle) { (void)handle; return 0; }
 static ABI int32_t trophy_register(int32_t ctx,int32_t handle,uint64_t options) {
     (void)ctx; (void)handle; (void)options;
-    /* BB_TROPHY_TEST=0,126 shows those trophies' banners once at start, to check the look. */
+    /* DC_TROPHY_TEST=0,126 shows those trophies' banners once at start, to check the look. */
     static int shown;
-    const char *test=getenv("BB_TROPHY_TEST");
+    const char *test=getenv("DC_TROPHY_TEST");
     if (test && !shown) {
         shown=1;
         for (const char *p=test;*p;) {

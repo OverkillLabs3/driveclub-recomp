@@ -1,4 +1,4 @@
-/* DriveClub1.28 native-Q camera response, selected by existing BB_CAMERA_PATCH.
+/* DriveClub1.28 native-Q camera response, selected by existing DC_CAMERA_PATCH.
    Runtime collection is private and bounded; no diagnostic output is written. */
 #ifdef _WIN32
 #include <math.h>
@@ -73,7 +73,7 @@ static int hds_install(void){return 0;}
 #include "head-temporal-group-runtime.inc"
 #include "head-temporal-group-publication-binding.inc"
 static void camera_patch_install(void) {
- const char*enabled=getenv("BB_CAMERA_PATCH");if(!enabled||strcmp(enabled,"1"))return;
+ const char*enabled=getenv("DC_CAMERA_PATCH");if(!enabled||strcmp(enabled,"1"))return;
 
     camera_fix_bootstrap_configure();
     hgg_runtime_prepare();
@@ -112,7 +112,7 @@ static void camera_patch_install(void) {
 
 
         replay_recorded_motion_enabled=0;
-        if(camera_fix_getenv("BB_CAMERA_REFERENCE_REPLAY_FEEDBACK"))replay_feedback_install();
+        if(camera_fix_getenv("DC_CAMERA_REFERENCE_REPLAY_FEEDBACK"))replay_feedback_install();
         camera_dynamics_install();camera_motion_install();replay_hud_install();low_fps_physics_observer_install();
         if(camera_noise_lifecycle_install())camera_noise_update_original=(CameraNoiseUpdate)camera_rate_hook(0xce3540,noise,sizeof noise,(uintptr_t)camera_noise_update);
         puts("CameraPatch: experimental high-FPS camera/replay workaround enabled"); /* Existing launcher feature detection. */

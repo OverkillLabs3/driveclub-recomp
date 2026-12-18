@@ -1,4 +1,4 @@
-// bbport co-op: the process id helper the HTTP capture code uses.
+// the process id helper the HTTP capture code uses.
 #pragma once
 #include "common/types.h"
 

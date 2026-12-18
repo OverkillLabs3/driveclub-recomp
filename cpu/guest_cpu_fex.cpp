@@ -51,7 +51,7 @@ struct HostResult {
     uint64_t x[2];
     __uint128_t v[2];
 };
-extern "C" void bbcpu_host_call(void* fn, const HostArgs* args, HostResult* result);
+extern "C" void dccpu_host_call(void* fn, const HostArgs* args, HostResult* result);
 static_assert(offsetof(HostArgs, stack_count) == 64 && offsetof(HostArgs, stack) == 72 && offsetof(HostArgs, v) == 80);
 static_assert(offsetof(HostResult, v) == 16);
 
@@ -195,7 +195,7 @@ void CallHost(CPUState& s, void* fn) {
         std::memcpy(&args.v[i], Xmm(s, i), sizeof(args.v[i]));
     }
     HostResult result;
-    bbcpu_host_call(fn, &args, &result);
+    dccpu_host_call(fn, &args, &result);
     s.gregs[REG_RAX] = result.x[0];
     s.gregs[REG_RDX] = result.x[1];
     std::memcpy(Xmm(s, 0), &result.v[0], sizeof(result.v[0]));
@@ -250,16 +250,13 @@ public:
 
 class Delegator final : public FEXCore::SignalDelegator {
 public:
-    uintptr_t GetThunkCallbackRET() const override {
-        return callback_ret;
-    }
 };
 
 Handler handler;
 Delegator delegator;
 
 void LogMessage(LogMan::DebugLevels level, const char* message) {
-    static const bool verbose = std::getenv("BB_FEX_LOG") != nullptr;
+    static const bool verbose = std::getenv("DC_FEX_LOG") != nullptr;
     if (level <= LogMan::ERROR || verbose) {
         std::fprintf(stderr, "FEX %s: %s\n", LogMan::DebugLevelStr(level), message);
     }
@@ -311,7 +308,7 @@ void guest_cpu_init(void* (*map)(size_t size, int prot)) {
     std::atexit(FEXCore::Allocator::ClearHooks);
     LogMan::Throw::InstallHandler(LogAssert);
     LogMan::Msg::InstallHandler(LogMessage);
-    FEX::Config::LoadConfig("bb-probe", environ);
+    FEX::Config::LoadConfig("dc-probe", environ);
     FEXCore::Config::ReloadMetaLayer();
     FEXCore::Config::Set(FEXCore::Config::CONFIG_IS64BIT_MODE, "1");
     const auto features = FetchFeatures(0);

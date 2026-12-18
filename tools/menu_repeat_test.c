@@ -41,9 +41,9 @@ int main(void) {
     for(unsigned i=0;i<25;++i) { memcpy(image+0x15c1ca0+i*24,&i,4);image[0x15c1ca0+i*24+16]=i<4; }
     const unsigned char repeat[]={0x48,0xb8,0x07,0,0,0,0x07,0,0,0,0x49,0x89,0x46,0x40};
     memcpy(image+0x28e75b,repeat,sizeof repeat);
-    _putenv_s("BB_MENU_NAV_REPEAT_FIX","0");menu_repeat_install();
+    _putenv_s("DC_MENU_NAV_REPEAT_FIX","0");menu_repeat_install();
     require(!memcmp(image+0x28e630,prologue,sizeof prologue),"explicit opt-out");
-    _putenv_s("BB_MENU_NAV_REPEAT_FIX","");menu_repeat_install();
+    _putenv_s("DC_MENU_NAV_REPEAT_FIX","");menu_repeat_install();
     require(image[0x28e630]==0xff,"enabled by default");
     MenuReadButtons poll=(MenuReadButtons)(image+0x28e630);
     uint32_t self[20]={0},reference[20]={0},held;

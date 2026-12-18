@@ -1,6 +1,6 @@
-/* inFAMOUS Second Son: the system calls bbport never needed (Bloodborne does not import them).
+/* System calls most games never import.
  *
- * Signatures and results follow the console's contract (checked against shadPS4's HLE and, for
+ * Signatures and results follow the console's contract (checked against the original HLE and, for
  * libkernel internals, AnyPS5's). Where the port is single-player and offline, the answer is the
  * honest one for that situation: no entitlements, no dialogs open, nothing left to install. Each
  * such answer is logged once, so it shows in the log instead of looking like a real feature. */

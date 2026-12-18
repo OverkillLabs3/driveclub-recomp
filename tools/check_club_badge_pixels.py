@@ -51,7 +51,7 @@ def main():
     parser.add_argument("--test-root", type=Path, default=Path("out/club-badge-game-test"))
     parser.add_argument("--club", type=int, default=1)
     parser.add_argument("--ids", type=int, nargs=2, help="Override the saved full and small IDs")
-    parser.add_argument("--client-log", type=Path, help="stderr log from BB_BADGE_PIXELS=1")
+    parser.add_argument("--client-log", type=Path, help="stderr log from DC_BADGE_PIXELS=1")
     args = parser.parse_args()
     root = args.test_root
     hashes, checksums = upload_hashes(root / "logs/server.log")

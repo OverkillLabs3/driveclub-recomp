@@ -15,8 +15,8 @@ static void lsq_trace(unsigned stage,int status,const LsqPoint*p){
  (void)stage;(void)status;(void)p;
 }
 static void lsq_runtime_init(void){
- const char*flag=camera_fix_getenv("BB_PRIVATE_LATE_Q");lsq_enabled=flag&&!strcmp(flag,"1");if(!lsq_enabled)return;
- const char*parent=camera_fix_getenv("BB_REPLAY_LINEAR_NATIVE_Q"),*mean=camera_fix_getenv("BB_REPLAY_LINEAR_MEAN_REBASE");
+ const char*flag=camera_fix_getenv("DC_PRIVATE_LATE_Q");lsq_enabled=flag&&!strcmp(flag,"1");if(!lsq_enabled)return;
+ const char*parent=camera_fix_getenv("DC_REPLAY_LINEAR_NATIVE_Q"),*mean=camera_fix_getenv("DC_REPLAY_LINEAR_MEAN_REBASE");
  if(!parent||strcmp(parent,"1")||!mean||strcmp(mean,"1")){lsq_enabled=0;puts("PrivateLateQ: requires packetQ and mean-rebase flags; unavailable");return;}
  puts("PrivateLateQ: explicit private post-feedback Q publication; render SDK baseline separate; no raw/history writes");
 }
@@ -103,9 +103,6 @@ static void lsq_runtime_forget(uintptr_t actor,uintptr_t raw_state){
  * GForce: selector.owner+clock. HEAD: selector.vehicle+clock. HUD: raw_state+
  * clock and explicit PREPUB masks. ExactQ endpoints and HOLD are different APIs.
  */
-static __attribute__((unused)) int lsq_velocity_at_Q(const LsqSelector*x,int64_t q,float*out,uint64_t*epoch){
- if(!lsq_enabled)return LSQ_UNAVAILABLE;LsqPoint p;AcquireSRWLockShared(&lsq_lock);int status=lsq_exact(&lsq_store,x,q,LSQ_BIT(LSQ_LATE_VELOCITY),&p);ReleaseSRWLockShared(&lsq_lock);if(status==LSQ_OK){memcpy(out,p.vector[LSQ_LATE_VELOCITY],16);if(epoch)*epoch=p.epoch;}return status;
-}
 /* A known-but-unavailable Replay scope must not silently use the old mixed
  * raw observation path. The returned point is an immutable copy after unlock. */
 static __attribute__((unused)) int lsq_scope_hold(const LsqSelector*x,int64_t actual_logical_T,int*known,LsqPoint*out){
@@ -113,17 +110,8 @@ static __attribute__((unused)) int lsq_scope_hold(const LsqSelector*x,int64_t ac
  AcquireSRWLockShared(&lsq_lock);const LsqTrack*t=NULL;int selected=lsq_select_track(&lsq_store,x,&t);int actual_known=t!=NULL||selected==LSQ_AMBIGUOUS;if(known)*known=actual_known;LsqBinding mode_binding={0};if(t)mode_binding=t->binding;
  int status=t?lsq_hold(&lsq_store,x,actual_logical_T,LSQ_BIT(LSQ_LATE_VELOCITY),out):selected;ReleaseSRWLockShared(&lsq_lock);lsqm_observe(x,&mode_binding,actual_logical_T,actual_known,status);return status;
 }
-static __attribute__((unused)) int lsq_velocity_pair_Q(const LsqSelector*x,int64_t q,LsqPoint*previous,LsqPoint*current){
- if(!lsq_enabled)return LSQ_UNAVAILABLE;AcquireSRWLockShared(&lsq_lock);int status=lsq_pair(&lsq_store,x,q,LSQ_BIT(LSQ_LATE_VELOCITY),previous,current);ReleaseSRWLockShared(&lsq_lock);return status;
-}
-static __attribute__((unused)) int lsq_velocity_hold(const LsqSelector*x,int64_t actual_logical_T,float*out,uint64_t*epoch){
- if(!lsq_enabled)return LSQ_UNAVAILABLE;LsqPoint p;AcquireSRWLockShared(&lsq_lock);int status=lsq_hold(&lsq_store,x,actual_logical_T,LSQ_BIT(LSQ_LATE_VELOCITY),&p);ReleaseSRWLockShared(&lsq_lock);if(status==LSQ_OK){memcpy(out,p.vector[LSQ_LATE_VELOCITY],16);if(epoch)*epoch=p.epoch;}return status;
-}
 static __attribute__((unused)) int lsq_hud_tuple_Q(const LsqSelector*x,int64_t q,uint32_t requested_fields,LsqPoint*out){
  if(!lsq_enabled)return LSQ_UNAVAILABLE;AcquireSRWLockShared(&lsq_lock);int status=lsq_exact(&lsq_store,x,q,requested_fields,out);ReleaseSRWLockShared(&lsq_lock);return status;
-}
-static __attribute__((unused)) int lsq_attach_native_Q_field(const LsqSelector*x,int64_t q,uint64_t epoch,unsigned field,const float*value,int64_t observedT,unsigned phase){
- if(!lsq_enabled)return LSQ_UNAVAILABLE;AcquireSRWLockExclusive(&lsq_lock);int status=lsq_attach(&lsq_store,x,q,epoch,field,value,observedT,phase);ReleaseSRWLockExclusive(&lsq_lock);return status;
 }
 
 #include "frozen-pause-binding.inc"

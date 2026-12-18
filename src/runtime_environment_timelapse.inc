@@ -338,7 +338,7 @@ static void env_timelapse_time_ready(int ready) {
   if(env_timelapse_enabled)printf("Environment timelapse: hold +/- at %.0fx, Shift x2, Ctrl x0.5; vehicle physics clock unchanged\n",env_hold_rate);
 }
 static void env_timelapse_install(void) {
-  const char *mode=getenv("BB_ENV_TIMELAPSE");
+  const char *mode=getenv("DC_ENV_TIMELAPSE");
   if(!mode||strcmp(mode,"1")||env_hooks_ready)return;
   static const unsigned char time_signature[]={0x55,0x48,0x89,0xe5,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x53,0x48,0x81,0xec,0xf8,0,0,0};
   if(!env_signature(0x75a00,time_signature,sizeof time_signature))return;
@@ -357,7 +357,7 @@ static void env_timelapse_install(void) {
   for(unsigned i=0;i<sizeof env_hooks/sizeof *env_hooks;i++) {
     EnvHook *h=env_hooks+i;env_jump(image+h->offset,h->target);memset(image+h->offset+14,0x90,h->size-14);FlushInstructionCache(GetCurrentProcess(),image+h->offset,h->size);
   }
-  const char *rate=getenv("BB_ENV_TIMELAPSE_RATE");
+  const char *rate=getenv("DC_ENV_TIMELAPSE_RATE");
   if(rate){char *end=NULL;double n=strtod(rate,&end);if(end!=rate&&!*end&&isfinite(n)&&n>=1&&n<=3600)env_hold_rate=n;}
   env_hooks_ready=1; /* Enabled only after the time-of-day hook also succeeds. */
 }

@@ -42,7 +42,7 @@ int main() {
     assert(saved_threads);
     SetCameraPatchEnvironment();
     wchar_t value[8] = {};
-    assert(GetEnvironmentVariableW(L"BB_CAMERA_PATCH", value, 8) == 1);
+    assert(GetEnvironmentVariableW(L"DC_CAMERA_PATCH", value, 8) == 1);
     assert(value[0] == (selected ? L'1' : L'0'));
   }
   for (const auto& line : ReadLines(SelectionPath())) assert(line != "@camera_patch");

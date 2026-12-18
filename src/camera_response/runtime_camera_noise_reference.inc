@@ -201,7 +201,7 @@ static ABI void camera_noise_update(void *self,float dt) {
     }
     memcpy(m,s->last_output,64);
     camera_noise_fixed_step=was;
-#if defined(BB_CAMERA_DIAGNOSTICS) && BB_CAMERA_DIAGNOSTICS
+#if defined(DC_CAMERA_DIAGNOSTICS) && DC_CAMERA_DIAGNOSTICS
     if(camera_noise_diagnostics_enabled && (camera_noise_diagnostics.calls%240)==0)
         printf("NoiseReference: calls=%llu ctor=%llu reset=%llu invalid_in=%llu invalid_out=%llu thread_changes=%llu direct=%llu fixed=%llu stalls=%llu ortho=%.9g determinant_error=%.9g\n",
             camera_noise_diagnostics.calls,camera_noise_diagnostics.constructors,camera_noise_diagnostics.external_resets,camera_noise_diagnostics.invalid_inputs,camera_noise_diagnostics.invalid_native,camera_noise_diagnostics.thread_changes,camera_noise_diagnostics.direct_steps,camera_noise_diagnostics.fixed_steps,camera_noise_diagnostics.stall_calls,camera_noise_diagnostics.max_orthogonal_error,camera_noise_diagnostics.max_determinant_error);
@@ -209,7 +209,7 @@ static ABI void camera_noise_update(void *self,float dt) {
     ReleaseSRWLockExclusive(&camera_noise_state_lock);
 }
 static int camera_noise_lifecycle_install(void) {
-    const char *diag=camera_fix_getenv("BB_CAMERA_NOISE_DIAG");
+    const char *diag=camera_fix_getenv("DC_CAMERA_NOISE_DIAG");
     camera_noise_diagnostics_enabled=diag && atoi(diag)!=0;
     static const unsigned char ctor[]={0x55,0x48,0x89,0xe5,0x41,0x57,0x41,0x56,
         0x41,0x55,0x41,0x54,0x53,0x48,0x83,0xec,0x38};
@@ -217,9 +217,4 @@ static int camera_noise_lifecycle_install(void) {
         0xce3250,ctor,sizeof ctor,(uintptr_t)camera_noise_constructor);
     /* Caller must not install the update hook if lifecycle validation failed. */
     return camera_noise_constructor_original!=NULL;
-}
-static __attribute__((unused)) CameraNoiseDiagnostics camera_noise_diagnostics_snapshot(void) {
-    AcquireSRWLockShared(&camera_noise_state_lock);
-    CameraNoiseDiagnostics result=camera_noise_diagnostics;
-    ReleaseSRWLockShared(&camera_noise_state_lock);return result;
 }

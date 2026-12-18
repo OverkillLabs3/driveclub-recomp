@@ -67,10 +67,10 @@ static ABI void hcal_manager(void*self,float dt){
  float data[24]={(float)result.status,(float)result.before,(float)result.native_after,(float)result.after,(float)result.reset,(float)result.ticks,(float)unchanged};camera_accuracy_log(14,self,clock,generation,dt,data,7);_mm_setcsr(native_csr);
 }
 static int hcal_install(void){
- const char*v=camera_fix_getenv("BB_CAMERA_ANGULAR_REFERENCE");if(!v||atoi(v)!=1)return 0;
+ const char*v=camera_fix_getenv("DC_CAMERA_ANGULAR_REFERENCE");if(!v||atoi(v)!=1)return 0;
  static const unsigned char manager[]={0x55,0x48,0x89,0xe5,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x53,0x48,0x81,0xec,0x98,0,0,0};
  if(!hsc_image_supported(image,runtime_image_size)||!hac_native_init(&hcal_kernel,image,runtime_image_size))return 0;
- const char*init=camera_fix_getenv("BB_CAMERA_ANGULAR_INIT_SHARED_Q");int init_requested=init&&atoi(init)==1;if(init_requested&&(!hat_install()||!hai_input_hooks_install())){puts("AngularInitializer: unsupported input hooks; manager not adapted");return 0;}
+ const char*init=camera_fix_getenv("DC_CAMERA_ANGULAR_INIT_SHARED_Q");int init_requested=init&&atoi(init)==1;if(init_requested&&(!hat_install()||!hai_input_hooks_install())){puts("AngularInitializer: unsupported input hooks; manager not adapted");return 0;}
  hcal_manager_original=(HSCNativeUpdate)camera_rate_hook(0xd19140,manager,sizeof manager,(uintptr_t)hcal_manager);
  if(!hcal_manager_original){hac_native_destroy(&hcal_kernel);return 0;}
  if(init_requested){hai_enabled=1;puts("AngularInitializer: actual reset token, original copies/solver on shared globalQ, commit before native world composition");}

@@ -4,11 +4,11 @@
  * bursts (whenever the device pulls a quantum) lets it overtake the mixer and
  * play stale halves - a click every 10.7 ms. The lowest SDL queue level of
  * each window is steered to two buffers (silence prefill on underrun, ±3%
- * cadence corrections), which also absorbs device clock drift. Without an audio device (headless runs, BB_AUDIO=none)
+ * cadence corrections), which also absorbs device clock drift. Without an audio device (headless runs, DC_AUDIO=none)
  * ports only follow the clock. */
 #define _GNU_SOURCE
 #include "runtime.h"
-#include "../gpu/shim/bbport_diagnostics.h"
+#include "../gpu/shim/diagnostics.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -33,15 +33,15 @@
 typedef struct {
     int used, type, channels, is_float, frames, sample_bytes, std_layout;
     int32_t volume[8];
-    int downmix; float limit_gain; /* 8 channels on a stereo device: downmixed here (BB_AUDIO_DOWNMIX=0: by SDL) */
+    int downmix; float limit_gain; /* 8 channels on a stereo device: downmixed here (DC_AUDIO_DOWNMIX=0: by SDL) */
     SDL_AudioStream *stream;
     uint64_t next_deadline_ns; /* next return of sceAudioOutOutput */
     int64_t adjust_ns; int window_min, window_count; /* queue level control */
     uint64_t last_output_us;
     pthread_mutex_t lock;
-    FILE *dump;                     /* BB_AUDIO_DUMP: raw converted PCM per port */
+    FILE *dump;                     /* DC_AUDIO_DUMP: raw converted PCM per port */
     int stats;
-    uint64_t stat_start_ns, stat_last_ns, stat_max_gap_ns; /* BB_AUDIO_STATS */
+    uint64_t stat_start_ns, stat_last_ns, stat_max_gap_ns; /* DC_AUDIO_STATS */
     unsigned stat_starved, stat_buffers; int stat_min_queued;
 } Port;
 typedef struct { uint16_t output; uint8_t channel, reserved; int16_t volume; uint16_t reroute; uint64_t flag, reserved64[2]; } PortState;
@@ -64,7 +64,7 @@ static void sleep_until(uint64_t deadline) {
 }
 static int sdl_audio(void) {
     if (sdl_ready<0) {
-        const char *mode=getenv("BB_AUDIO");
+        const char *mode=getenv("DC_AUDIO");
         sdl_ready = (!mode || strcmp(mode,"none")) && SDL_InitSubSystem(SDL_INIT_AUDIO);
         printf("Runtime: audio backend %s\n", sdl_ready ? SDL_GetCurrentAudioDriver() : "timer (silent)");
     }
@@ -121,7 +121,7 @@ static ABI int32_t audio_open(int32_t user, int32_t type, int32_t index, uint32_
         /* SDL's 7.1 to stereo conversion plays the front pair at about -13 dB and the music on
            the BGM port (centre and surrounds) lower still. */
         SDL_AudioSpec device;
-        const char *downmix=getenv("BB_AUDIO_DOWNMIX");
+        const char *downmix=getenv("DC_AUDIO_DOWNMIX");
         if (p->channels==8 && !(downmix && downmix[0]=='0') &&
             SDL_GetAudioDeviceFormat(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK,&device,NULL) && device.channels<=2) {
             p->downmix=1; p->limit_gain=1.0f;
@@ -131,8 +131,8 @@ static ABI int32_t audio_open(int32_t user, int32_t type, int32_t index, uint32_
         if (p->stream) SDL_ResumeAudioStreamDevice(p->stream);
         else fprintf(stderr,"Runtime: SDL audio stream failed (%s); port %d uses the timer sink\n",SDL_GetError(),id);
     }
-    p->stats=BB_DIAGNOSTIC_ENV("BB_AUDIO_STATS")!=NULL;
-    const char *dump=BB_DIAGNOSTIC_ENV("BB_AUDIO_DUMP");
+    p->stats=DC_DIAGNOSTIC_ENV("DC_AUDIO_STATS")!=NULL;
+    const char *dump=DC_DIAGNOSTIC_ENV("DC_AUDIO_DUMP");
     if (dump) {
         char path[4096];
         snprintf(path,sizeof(path),"%s.port%d.%dch.%s",dump,id,p->channels,p->is_float ? "f32" : "s16");

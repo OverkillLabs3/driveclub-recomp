@@ -1,5 +1,5 @@
-// Assembly-level unit test for gpu/shim/bbport_ivy_isa.cpp.
-// Tests trampoline lowering AND UD2/VEH emulation on Ivy Bridge (or Haswell+ via BB_IVY_ISA=1)
+// Assembly-level unit test for gpu/shim/ivy_isa.cpp.
+// Tests trampoline lowering AND UD2/VEH emulation on Ivy Bridge (or Haswell+ via DC_IVY_ISA=1)
 // for LZCNT, TZCNT, MOVBE, ANDN, BEXTR, BLSI, BLSMSK, BLSR:
 //   - 16-bit (preserving upper 48 bits), 32-bit (zero-extending upper 32 bits), and 64-bit widths
 //   - exact CF, ZF, SF, OF flags (and unchanged flags for MOVBE)
@@ -16,7 +16,7 @@
 #include <cstring>
 #include <vector>
 
-#include "bbport_ivy_isa.h"
+#include "ivy_isa.h"
 
 namespace {
 
@@ -40,7 +40,7 @@ void Check(bool ok, const char* name, uint64_t got, uint64_t want, uint64_t got_
 
 LONG CALLBACK TestVeh(EXCEPTION_POINTERS* info) {
     if (info->ExceptionRecord->ExceptionCode == EXCEPTION_ILLEGAL_INSTRUCTION) {
-        if (bbgpu_ivy_handle_ud(info)) return EXCEPTION_CONTINUE_EXECUTION;
+        if (dcgpu_ivy_handle_ud(info)) return EXCEPTION_CONTINUE_EXECUTION;
     }
     return EXCEPTION_CONTINUE_SEARCH;
 }
@@ -150,8 +150,8 @@ struct Harness {
     }
 
     void Finalize() {
-        BbIvySegment seg{0, image_size, 5};
-        bbgpu_ivy_rewrite_guest(image, image_size, &seg, 1, roots.data(), roots.size());
+        DcIvySegment seg{0, image_size, 5};
+        dcgpu_ivy_rewrite_guest(image, image_size, &seg, 1, roots.data(), roots.size());
         DWORD old = 0;
         VirtualProtect(image, image_size, PAGE_EXECUTE_READ, &old);
         FlushInstructionCache(GetCurrentProcess(), image, image_size);
@@ -163,8 +163,8 @@ struct Harness {
 } // namespace
 
 int main() {
-    _putenv("BB_IVY_ISA=1");
-    _putenv("BB_IVY_STATS=1");
+    _putenv("DC_IVY_ISA=1");
+    _putenv("DC_IVY_STATS=1");
     AddVectoredExceptionHandler(1, TestVeh);
 
     Harness h;
@@ -349,7 +349,7 @@ int main() {
     r = h.Get(t_tzcnt_run)(0ull, 0x80ull, 0, 0, &fl, &rz); // tzcnt(0)=32 + tzcnt(0x80)=7 -> 39
     Check(rz == 1, "tzcnt_run(0,0x80)", r, 39ull, fl, 0, kZf);
 
-    bbgpu_ivy_report();
+    dcgpu_ivy_report();
 
     if (g_failures == 0) {
         std::puts("ALL IVY ISA TESTS PASSED!");

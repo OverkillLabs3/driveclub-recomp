@@ -9,10 +9,10 @@
 #include <inttypes.h>
 #include <time.h>
 #include "runtime.h"
-#include "../gpu/shim/bbport_diagnostics.h"
+#include "../gpu/shim/diagnostics.h"
 #include "guest_cpu.h"
-#include "gpu/bbgpu.h"
-#include "../gpu/shim/bbport_ivy_isa.h"
+#include "gpu/dcgpu.h"
+#include "../gpu/shim/ivy_isa.h"
 #if !defined(__GNUC__) || (!defined(__x86_64__) && defined(_WIN32))
 #error This prototype requires GCC or Clang, on x86-64 for MinGW.
 #endif
@@ -53,7 +53,7 @@ static size_t page_size;
 #include "runtime_menu_repeat.inc"
 #include "runtime_replay_seek.inc"
 #include "runtime_resource_entry.inc"
-/* flags bit 0: the module starts when the game loads it (BBPROBE6), see runtime_start_linked_module. */
+/* flags bit 0: the module starts when the game loads it (DCPROBE6), see runtime_start_linked_module. */
 typedef struct { uint64_t base, size, init, tls_address, tls_memsz, tls_filesz, tls_module, flags; char name[32]; int started; } LinkedModule;
 #define MODULE_START_ON_LOAD 1
 static LinkedModule modules[16];
@@ -61,6 +61,7 @@ static uint64_t module_count;
 static int entered_game;
 static int gpu_enabled;
 int vulkan_smoke(void);
+int vulkan_device_name(void);
 
 static void fail(const char *message) { fprintf(stderr, "ERROR: %s\n", message); exit(1); }
 static uint64_t read64(FILE *f) {
@@ -338,7 +339,7 @@ static void write_crash_dump(EXCEPTION_POINTERS *info) {
     }
 }
 static void write_crash_dump_now(EXCEPTION_POINTERS *info, DWORD faulting_thread) {
-    const char *dir = getenv("BB_CRASH_DIR");
+    const char *dir = getenv("DC_CRASH_DIR");
     if (!dir || !*dir) return;
     HMODULE dbghelp = LoadLibraryA("dbghelp.dll");
     if (!dbghelp) return;
@@ -365,7 +366,7 @@ static DWORD WINAPI crash_dump_worker(LPVOID unused) {
 }
 
 static void note_exit(void) {
-    bbgpu_ivy_report();
+    dcgpu_ivy_report();
     runtime_ffb_release("the game quit");
     puts("Runtime: the process ended normally");
     fflush(NULL);
@@ -441,7 +442,7 @@ static LONG fatal_exception(EXCEPTION_POINTERS *info) {
         }
     }
     list_third_party_modules(stderr,"  third-party modules:");
-    if (gpu_enabled) { bbgpu_dump_guest_writes(info); bbgpu_print_recent_passes(); }
+    if (gpu_enabled) { dcgpu_dump_guest_writes(info); dcgpu_print_recent_passes(); }
     /* rbp chain (guest and host code keep frame pointers). */
     uintptr_t rbp=(uintptr_t)c->Rbp;
     for (int depth=0; depth<24 && rbp; ++depth) {
@@ -504,7 +505,7 @@ static LONG fatal_exception(EXCEPTION_POINTERS *info) {
             fputc(10,stderr);
         }
     }
-    bbgpu_ivy_report();
+    dcgpu_ivy_report();
     write_crash_dump(info);
     runtime_ffb_release("a crash");
     fputs("Runtime: the process was ended after the fault above",stderr);
@@ -532,17 +533,17 @@ static LONG CALLBACK vectored_fault(EXCEPTION_POINTERS *info) {
     DWORD code=record->ExceptionCode;
     if (code==EXCEPTION_ACCESS_VIOLATION && record->NumberParameters>=2) {
         /* GPU page tracking (write-protected guest pages) is resolved first. */
-        if (gpu_enabled && bbgpu_handle_fault(info,(void *)record->ExceptionInformation[1])) return EXCEPTION_CONTINUE_EXECUTION;
+        if (gpu_enabled && dcgpu_handle_fault(info,(void *)record->ExceptionInformation[1])) return EXCEPTION_CONTINUE_EXECUTION;
         if (runtime_fault_recover) {
             /* A speculative guest memory read (GPU draw preparation) faulted: the thread resumes
-             * in bb_longjmp, outside the exception dispatcher, back at its recovery point. */
+             * in dc_longjmp, outside the exception dispatcher, back at its recovery point. */
             unsigned long long *buffer=*runtime_fault_recover;
             runtime_fault_recover=NULL;
             CONTEXT *c=info->ContextRecord;
             c->Rsp=((c->Rsp-128)&~(DWORD64)15)-40;
             c->Rcx=(DWORD64)(uintptr_t)buffer;
             c->Rdx=1;
-            c->Rip=(DWORD64)(uintptr_t)bb_longjmp;
+            c->Rip=(DWORD64)(uintptr_t)dc_longjmp;
             return EXCEPTION_CONTINUE_EXECUTION;
         }
     }
@@ -568,7 +569,7 @@ static LONG CALLBACK vectored_fault(EXCEPTION_POINTERS *info) {
             }
         }
         /* Pre-Haswell (Ivy Bridge) fallback: MOVBE, VEX BMI1, and UD2-trapped 4-byte LZCNT/TZCNT. */
-        if (bbgpu_ivy_handle_ud(info)) return EXCEPTION_CONTINUE_EXECUTION;
+        if (dcgpu_ivy_handle_ud(info)) return EXCEPTION_CONTINUE_EXECUTION;
     }
     if (code==EXCEPTION_ACCESS_VIOLATION || code==EXCEPTION_ILLEGAL_INSTRUCTION || code==EXCEPTION_PRIV_INSTRUCTION ||
         code==EXCEPTION_STACK_OVERFLOW || code==EXCEPTION_INT_DIVIDE_BY_ZERO || code==EXCEPTION_DATATYPE_MISALIGNMENT) {
@@ -577,12 +578,12 @@ static LONG CALLBACK vectored_fault(EXCEPTION_POINTERS *info) {
         uintptr_t rip=(uintptr_t)info->ContextRecord->Rip;
         HMODULE self=GetModuleHandleA(NULL), module=NULL;
         int ours=(image && rip-(uintptr_t)image<0x20000000) ||
-                 bbgpu_ivy_in_trampoline(rip) ||
+                 dcgpu_ivy_in_trampoline(rip) ||
                  (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,(LPCSTR)rip,&module) && module==self) ||
                  !module;
         if (ours) return fatal_exception(info);
     }
-    /* BB_STRICT_HANDLES=1: a closed or invalid handle used anywhere is reported (diagnostics). */
+    /* DC_STRICT_HANDLES=1: a closed or invalid handle used anywhere is reported (diagnostics). */
     if (code==0xC0000008 /* STATUS_INVALID_HANDLE */) return fatal_exception(info);
     return EXCEPTION_CONTINUE_SEARCH;
 }
@@ -617,9 +618,9 @@ static void fault(int sig, siginfo_t *info, void *context) {
     if (guest_cpu_handle_fault(sig, info, context)) return;
 #ifdef __APPLE__
     /* Darwin raises SIGBUS for a write to a protected page that is mapped (KERN_PROTECTION_FAILURE). */
-    if (gpu_enabled && (sig == SIGSEGV || sig == SIGBUS) && bbgpu_handle_fault(context, info->si_addr)) return;
+    if (gpu_enabled && (sig == SIGSEGV || sig == SIGBUS) && dcgpu_handle_fault(context, info->si_addr)) return;
 #else
-    if (gpu_enabled && sig == SIGSEGV && bbgpu_handle_fault(context, info->si_addr)) return;
+    if (gpu_enabled && sig == SIGSEGV && dcgpu_handle_fault(context, info->si_addr)) return;
 #endif
     /* A speculative guest memory read (runtime_memory.c) failed: resume its recovery point. */
     if ((sig == SIGSEGV || sig == SIGBUS) && runtime_fault_recover) {
@@ -650,7 +651,7 @@ static void fault(int sig, siginfo_t *info, void *context) {
         snprintf(line, sizeof(line), "  called by the game at guest offset 0x%lx\n", (unsigned long)(regs.rip - (uintptr_t)image));
         ssize_t written_=write(2, line, strlen(line)); (void)written_;
     }
-    if (gpu_enabled) bbgpu_dump_guest_writes(context);
+    if (gpu_enabled) dcgpu_dump_guest_writes(context);
     /* Host call chain (frames with unwind info; guest frames end it). */
     void *frames[32];
     int depth = backtrace(frames, 32);
@@ -706,7 +707,7 @@ static void watchdog(int sig, siginfo_t *info, void *context) {
     { ssize_t written_=write(2,head,sizeof(head)-1); (void)written_; }
     dump_frames(context);
 #ifdef __APPLE__
-    bb_mac_signal_other_threads(SIGUSR2);
+    dc_mac_signal_other_threads(SIGUSR2);
 #else
     int dir=open("/proc/self/task",O_RDONLY|O_DIRECTORY);
     char buffer[4096];
@@ -764,30 +765,30 @@ static int patchable(Segment *segments, uint64_t count, uint64_t address, uint64
     }
     return 0;
 }
-/* BB_SHARED_LOG and BB_SHARED_PAD (default 3; gpu/shim/bbport_shared_log.cpp): the six call/jmp sites of the game's SystemShared
+/* DC_SHARED_LOG and DC_SHARED_PAD (default 3; gpu/shim/shared_log.cpp): the six call/jmp sites of the game's SystemShared
  * allocator (eboot 0x753a80) and the GDS-count call of the VideoShared one (0x753b40, site 0x7584e1) go through near
- * thunks (mov ecx, site; movabs rax, wrapper; jmp rax) to the wrapper in gpu/shim/bbport_shared_log.cpp. rcx is free at
+ * thunks (mov ecx, site; movabs rax, wrapper; jmp rax) to the wrapper in gpu/shim/shared_log.cpp. rcx is free at
  * all seven: both allocators take three arguments. A site is patched only when it is exactly e8/e9 to its allocator. */
 static void patch_shared_alloc(unsigned char *image, uint64_t size) {
     static const uint64_t alloc = 0x753a80, video_alloc = 0x753b40;
     static const uint64_t sites[7] = {0x744379, 0x744c8c, 0x75848e, 0x7584c4, 0x100acff, 0x100ad1c, 0x7584e1};
-    const char *pad = getenv("BB_SHARED_PAD");
-    const int log = BB_DIAGNOSTIC_ENV("BB_SHARED_LOG") != NULL, padding = pad ? (int)strtoul(pad, NULL, 0) : 3;
+    const char *pad = getenv("DC_SHARED_PAD");
+    const int log = DC_DIAGNOSTIC_ENV("DC_SHARED_LOG") != NULL, padding = pad ? (int)strtoul(pad, NULL, 0) : 3;
     if ((!log && !padding) || size < 0x100ad1c + 5) return;
-    uintptr_t wrapper = host_entry(bbgpu_shared_alloc_hook((uintptr_t)image + alloc, (uintptr_t)image));
+    uintptr_t wrapper = host_entry(dcgpu_shared_alloc_hook((uintptr_t)image + alloc, (uintptr_t)image));
     if (!wrapper) return;
     unsigned char *thunks = allocate_code(page_size);
     int patched = 0;
     for (int c = 0; c < 7; ++c) {
         const int payload = sites[c] == 0x75848e || sites[c] == 0x7584c4, count = sites[c] == 0x7584e1;
-        /* BB_SHARED_PAD alone patches only the sites it pads (bit 1 payloads, bit 2 counts) */
+        /* DC_SHARED_PAD alone patches only the sites it pads (bit 1 payloads, bit 2 counts) */
         if (!(log && !count) && !((padding & 1) && payload) && !((padding & 2) && count)) continue;
         const uint64_t target = count ? video_alloc : alloc;
         unsigned char *site = image + sites[c];
         int32_t rel;
         memcpy(&rel, site + 1, 4);
         if ((site[0] != 0xe8 && site[0] != 0xe9) || (int64_t)sites[c] + 5 + (int64_t)rel != (int64_t)target) {
-            printf("BB_SHARED_LOG: site %#" PRIx64 " does not call the allocator; not patched\n", sites[c]);
+            printf("DC_SHARED_LOG: site %#" PRIx64 " does not call the allocator; not patched\n", sites[c]);
             continue;
         }
         unsigned char *t = thunks + 32 * c;
@@ -797,7 +798,7 @@ static void patch_shared_alloc(unsigned char *image, uint64_t size) {
         t[15] = 0xff; t[16] = 0xe0;                            /* jmp rax */
         int64_t to = (int64_t)((uintptr_t)t - ((uintptr_t)site + 5));
         if (to != (int32_t)to) {
-            printf("BB_SHARED_LOG: thunk out of range of %#" PRIx64 "; not patched\n", sites[c]);
+            printf("DC_SHARED_LOG: thunk out of range of %#" PRIx64 "; not patched\n", sites[c]);
             continue;
         }
         rel = (int32_t)to;
@@ -805,20 +806,20 @@ static void patch_shared_alloc(unsigned char *image, uint64_t size) {
         ++patched;
     }
     protect(thunks, page_size, 5);
-    printf("BB_SHARED_LOG/PAD: %d SystemShared allocator sites patched (log %d, pad %d)\n", patched, log, padding);
+    printf("DC_SHARED_LOG/PAD: %d SystemShared allocator sites patched (log %d, pad %d)\n", patched, log, padding);
 }
 /* The PNG export reads a GPU texture through the game's CPU surface converter. */
 static uintptr_t badge_convert_target;
 static ABI int badge_convert_surface(void *layout, void *pixels, const void *texture) {
-    const int written = bbgpu_sync_badge_texture((uintptr_t)texture);
-    const char *trace = getenv("BB_BADGE_PIXELS");
+    const int written = dcgpu_sync_badge_texture((uintptr_t)texture);
+    const char *trace = getenv("DC_BADGE_PIXELS");
     if (trace && trace[0]=='1')
         fprintf(stderr,"BADGE_CONVERT source=%p output=%p synchronized=%d\n",texture,pixels,written);
     const uint64_t args[] = {(uintptr_t)layout, (uintptr_t)pixels, (uintptr_t)texture};
     return (int)guest_cpu_call(badge_convert_target, 3, args);
 }
 static void patch_badge_readback(unsigned char *image, uint64_t size) {
-    const char *enabled=getenv("BB_BADGE_READBACK");
+    const char *enabled=getenv("DC_BADGE_READBACK");
     if (enabled && enabled[0]=='0') return;
     const uint64_t site_offset=0x791f05, target_offset=0xb4a190;
     static const unsigned char signature[]={
@@ -842,7 +843,7 @@ static void patch_badge_readback(unsigned char *image, uint64_t size) {
     puts("Club Badge: synchronize the source texture before CPU surface conversion");
 }
 
-/* BB_EXPOSURE_STALE=1 (opt-in; gpu/shadps4/video_core/page_manager.cpp): the auto-exposure's two histogram copies
+/* DC_EXPOSURE_STALE=1 (opt-in; gpu/renderer/video_core/page_manager.cpp): the auto-exposure's two histogram copies
  * (eboot 0x702ad2 and 0x702afc: mov edx, 0x400; call memcpy 0x123e3b0) and its value read (0x702b0d: xor ecx, ecx;
  * call getter 0x758980) call host hooks through near thunks (movabs rax, hook; jmp rax): same arguments, and they
  * return to the site. All three or none: every site's bytes and reach are checked before any is written. */
@@ -851,9 +852,9 @@ static void patch_exposure_copy(unsigned char *image, uint64_t size) {
     static const unsigned char mov_edx_400[5] = {0xba, 0x00, 0x04, 0x00, 0x00};
     if (size < 0x123e3b0 + 16) return;
     uintptr_t hooks[3];
-    hooks[0] = hooks[1] = host_entry(bbgpu_exposure_hook());
+    hooks[0] = hooks[1] = host_entry(dcgpu_exposure_hook());
     if (!hooks[0]) return;
-    hooks[2] = host_entry(bbgpu_exposure_value_hook((uintptr_t)image + targets[2]));
+    hooks[2] = host_entry(dcgpu_exposure_value_hook((uintptr_t)image + targets[2]));
     unsigned char *thunk = allocate_code(page_size);
     for (int c = 0; c < 3; ++c) {
         unsigned char *site = image + sites[c], *t = thunk + 16 * c;
@@ -863,7 +864,7 @@ static void patch_exposure_copy(unsigned char *image, uint64_t size) {
         const int64_t to = (int64_t)((uintptr_t)t - ((uintptr_t)site + 5));
         if (!hooks[c] || site[0] != 0xe8 || (int64_t)sites[c] + 5 + (int64_t)rel != (int64_t)targets[c] || !before ||
             to != (int32_t)to) {
-            printf("BB_EXPOSURE_STALE: site %#" PRIx64 " does not match; nothing patched\n", sites[c]);
+            printf("DC_EXPOSURE_STALE: site %#" PRIx64 " does not match; nothing patched\n", sites[c]);
             protect(thunk, page_size, 5);
             return;
         }
@@ -876,18 +877,18 @@ static void patch_exposure_copy(unsigned char *image, uint64_t size) {
         memcpy(site + 1, &rel, 4);
     }
     protect(thunk, page_size, 5);
-    printf("BB_EXPOSURE_STALE: 3 of 3 exposure readback sites patched\n");
+    printf("DC_EXPOSURE_STALE: 3 of 3 exposure readback sites patched\n");
 }
-/* BB_EXPOSURE_EXACT (default on, =0 off; gpu/shadps4/video_core/page_manager.cpp): the auto-exposure's three getter calls
+/* DC_EXPOSURE_EXACT (default on, =0 off; gpu/renderer/video_core/page_manager.cpp): the auto-exposure's three getter calls
  * (0x702ab9 / 0x702ae3 histograms, 0x702b0d value: xor ecx, ecx; call 0x758980) call host hooks through near thunks
- * instead; the histogram memcpy calls stay the game's. Returns 1 when patched (then BB_EXPOSURE_STALE is not applied).
+ * instead; the histogram memcpy calls stay the game's. Returns 1 when patched (then DC_EXPOSURE_STALE is not applied).
  * All three or none, as patch_exposure_copy. */
 static int patch_exposure_exact(unsigned char *image, uint64_t size) {
     static const uint64_t sites[3] = {0x702ab9, 0x702ae3, 0x702b0d}, getter = 0x758980;
     if (size < getter + 16) return 0;
     uintptr_t hooks[3];
     for (int c = 0; c < 3; ++c) {
-        hooks[c] = host_entry(bbgpu_exposure_exact_hook((uintptr_t)image + getter, c));
+        hooks[c] = host_entry(dcgpu_exposure_exact_hook((uintptr_t)image + getter, c));
         if (!hooks[c]) return 0;
     }
     unsigned char *thunk = allocate_code(page_size);
@@ -898,7 +899,7 @@ static int patch_exposure_exact(unsigned char *image, uint64_t size) {
         const int64_t to = (int64_t)((uintptr_t)t - ((uintptr_t)site + 5));
         if (site[0] != 0xe8 || (int64_t)sites[c] + 5 + (int64_t)rel != (int64_t)getter || site[-2] != 0x31 ||
             site[-1] != 0xc9 || to != (int32_t)to) {
-            printf("BB_EXPOSURE_EXACT: site %#" PRIx64 " does not match; nothing patched\n", sites[c]);
+            printf("DC_EXPOSURE_EXACT: site %#" PRIx64 " does not match; nothing patched\n", sites[c]);
             protect(thunk, page_size, 5);
             return 0;
         }
@@ -911,16 +912,16 @@ static int patch_exposure_exact(unsigned char *image, uint64_t size) {
         memcpy(site + 1, &rel, 4);
     }
     protect(thunk, page_size, 5);
-    printf("BB_EXPOSURE_EXACT: 3 of 3 exposure getter calls patched\n");
+    printf("DC_EXPOSURE_EXACT: 3 of 3 exposure getter calls patched\n");
     return 1;
 }
 #ifdef __APPLE__
 /* macOS: the macOS kernel holds [0x0fc0000000, 0x7000000000) in every process, and the game maps one subsystem's
  * memory at fixed addresses from 0x1000000000 (0x748d50: two maps at the base and base+0x8000000; 0x749210: a
- * flexible map with the base as its address). Their movabs immediates are moved to BB_MAC_APP_AREA. */
+ * flexible map with the base as its address). Their movabs immediates are moved to DC_MAC_APP_AREA. */
 static void patch_app_area(unsigned char *image, uint64_t size) {
     static const uint64_t sites[] = {0x748d85, 0x748d8f, 0x749247, 0x74925a};
-    const uint64_t from = BB_PS4_APP_AREA, to = BB_MAC_APP_AREA;
+    const uint64_t from = DC_PS4_APP_AREA, to = DC_MAC_APP_AREA;
     unsigned patched = 0;
     for (size_t i = 0; i < sizeof(sites) / sizeof(sites[0]); ++i) {
         if (size < sites[i] + 10) continue;
@@ -937,18 +938,18 @@ static void patch_app_area(unsigned char *image, uint64_t size) {
     printf("macOS: app area base %#" PRIx64 " moved to %#" PRIx64 " at %u of 4 sites\n", from, to, patched);
 }
 #endif
-/* BB_CLOUD_STALE=1 (opt-in; gpu/shadps4/video_core/page_manager.cpp): trueSKY's cloud sample asks the readback getter
+/* DC_CLOUD_STALE=1 (opt-in; gpu/renderer/video_core/page_manager.cpp): trueSKY's cloud sample asks the readback getter
  * at 0x60265e (lea rcx, [rbp-0x14c]; call 0x758980); the call goes to the host hook through a near thunk. */
 static void patch_cloud_get(unsigned char *image, uint64_t size) {
     static const uint64_t site_at = 0x60265e, getter = 0x758980;
     if (size < getter + 16) return;
-    uintptr_t hook = host_entry(bbgpu_cloud_hook((uintptr_t)image));
+    uintptr_t hook = host_entry(dcgpu_cloud_hook((uintptr_t)image));
     if (!hook) return;
     unsigned char *site = image + site_at;
     int32_t rel;
     memcpy(&rel, site + 1, 4);
     if (site[0] != 0xe8 || (int64_t)site_at + 5 + (int64_t)rel != (int64_t)getter || site[-7] != 0x48 || site[-6] != 0x8d) {
-        printf("BB_CLOUD_STALE: site %#" PRIx64 " is not the cloud sample's getter call; not patched\n", site_at);
+        printf("DC_CLOUD_STALE: site %#" PRIx64 " is not the cloud sample's getter call; not patched\n", site_at);
         return;
     }
     unsigned char *thunk = allocate_code(page_size);
@@ -957,27 +958,27 @@ static void patch_cloud_get(unsigned char *image, uint64_t size) {
     protect(thunk, page_size, 5);
     int64_t to = (int64_t)((uintptr_t)thunk - ((uintptr_t)site + 5));
     if (to != (int32_t)to) {
-        printf("BB_CLOUD_STALE: thunk out of range; not patched\n");
+        printf("DC_CLOUD_STALE: thunk out of range; not patched\n");
         return;
     }
     rel = (int32_t)to;
     memcpy(site + 1, &rel, 4);
-    printf("BB_CLOUD_STALE/EXACT: cloud sample getter call patched\n");
+    printf("DC_CLOUD_STALE/EXACT: cloud sample getter call patched\n");
 }
-/* BB_QUERY_EXACT (default on, =0 off; gpu/shadps4/video_core/page_manager.cpp CountedExactGet<4>): FUN_01051f00's getter call
+/* DC_QUERY_EXACT (default on, =0 off; gpu/renderer/video_core/page_manager.cpp CountedExactGet<4>): FUN_01051f00's getter call
  * at 0x1051f3c (mov rcx, r15; call 0x758980) goes to the host hook through a near thunk, which passes the caller's sort
  * flag (r14d, tested at 0x1051f45) as the hook's fifth argument. */
 static void patch_query_get(unsigned char *image, uint64_t size) {
     static const uint64_t site_at = 0x1051f3c, getter = 0x758980;
     if (size < site_at + 16) return;
-    uintptr_t hook = host_entry(bbgpu_query_hook((uintptr_t)image));
+    uintptr_t hook = host_entry(dcgpu_query_hook((uintptr_t)image));
     if (!hook) return;
     unsigned char *site = image + site_at;
     int32_t rel;
     memcpy(&rel, site + 1, 4);
     if (site[0] != 0xe8 || (int64_t)site_at + 5 + (int64_t)rel != (int64_t)getter || site[-3] != 0x4c ||
         site[-2] != 0x89 || site[-1] != 0xf9) {
-        printf("BB_QUERY_EXACT: site %#" PRIx64 " is not the query results' getter call; not patched\n", site_at);
+        printf("DC_QUERY_EXACT: site %#" PRIx64 " is not the query results' getter call; not patched\n", site_at);
         return;
     }
     unsigned char *thunk = allocate_code(page_size);
@@ -987,26 +988,26 @@ static void patch_query_get(unsigned char *image, uint64_t size) {
     protect(thunk, page_size, 5);
     int64_t to = (int64_t)((uintptr_t)thunk - ((uintptr_t)site + 5));
     if (to != (int32_t)to) {
-        printf("BB_QUERY_EXACT: thunk out of range; not patched\n");
+        printf("DC_QUERY_EXACT: thunk out of range; not patched\n");
         return;
     }
     rel = (int32_t)to;
     memcpy(site + 1, &rel, 4);
-    printf("BB_QUERY_EXACT: query results getter call patched\n");
+    printf("DC_QUERY_EXACT: query results getter call patched\n");
 }
-/* BB_CROWD_EXACT (default on, =0 off; gpu/shadps4/video_core/page_manager.cpp ExposureExactGet<5>): FUN_00574d30's getter call
+/* DC_CROWD_EXACT (default on, =0 off; gpu/renderer/video_core/page_manager.cpp ExposureExactGet<5>): FUN_00574d30's getter call
  * at 0x574d79 (xor ecx, ecx; call 0x758980) goes to the host hook through a near thunk. */
 static void patch_crowd_get(unsigned char *image, uint64_t size) {
     static const uint64_t site_at = 0x574d79, getter = 0x758980;
     if (size < getter + 16) return;
-    uintptr_t hook = host_entry(bbgpu_crowd_hook((uintptr_t)image));
+    uintptr_t hook = host_entry(dcgpu_crowd_hook((uintptr_t)image));
     if (!hook) return;
     unsigned char *site = image + site_at;
     int32_t rel;
     memcpy(&rel, site + 1, 4);
     if (site[0] != 0xe8 || (int64_t)site_at + 5 + (int64_t)rel != (int64_t)getter || site[-2] != 0x31 ||
         site[-1] != 0xc9) {
-        printf("BB_CROWD_EXACT: site %#" PRIx64 " is not the crowd heights' getter call; not patched\n", site_at);
+        printf("DC_CROWD_EXACT: site %#" PRIx64 " is not the crowd heights' getter call; not patched\n", site_at);
         return;
     }
     unsigned char *thunk = allocate_code(page_size);
@@ -1015,20 +1016,20 @@ static void patch_crowd_get(unsigned char *image, uint64_t size) {
     protect(thunk, page_size, 5);
     int64_t to = (int64_t)((uintptr_t)thunk - ((uintptr_t)site + 5));
     if (to != (int32_t)to) {
-        printf("BB_CROWD_EXACT: thunk out of range; not patched\n");
+        printf("DC_CROWD_EXACT: thunk out of range; not patched\n");
         return;
     }
     rel = (int32_t)to;
     memcpy(site + 1, &rel, 4);
-    printf("BB_CROWD_EXACT: crowd heights getter call patched\n");
+    printf("DC_CROWD_EXACT: crowd heights getter call patched\n");
 }
-/* BBPATCH2 (patches.py): the patches' image base, then byte writes at image offsets, applied
+/* DCPATCH2 (patches.py): the patches' image base, then byte writes at image offsets, applied
  * after relocation. A write may replace a whole base-relative pointer slot (60/90 FPS++ swap
  * function pointers): the patch holds the address at the patches' base, rebased here. */
 static void apply_patches(const char *path, Segment *segments, uint64_t ns, const Reloc *relocs, uint64_t nr) {
     FILE *f=fopen(path,"rb");
     char magic[8];
-    if (!f || fread(magic,1,8,f)!=8 || memcmp(magic,"BBPATCH2",8)) fail("invalid patch file");
+    if (!f || fread(magic,1,8,f)!=8 || memcmp(magic,"DCPATCH2",8)) fail("invalid patch file");
     uint64_t base=read64(f), count=read64(f), bytes=0, rebased=0;
     unsigned char data[4096];
     for (uint64_t i=0;i<count;++i) {
@@ -1058,9 +1059,9 @@ static void apply_patches(const char *path, Segment *segments, uint64_t ns, cons
     fclose(f);
     printf("Patches: %" PRIu64 " writes, %" PRIu64 " bytes applied, %" PRIu64 " pointers rebased\n",count,bytes,rebased);
 }
-/* Upscaling (BB_AA = dlss or fsr3 with BB_AA_SCALE = quality, balanced, performance or ultra_performance): the game
+/* Upscaling (DC_AA = dlss or fsr3 with DC_AA_SCALE = quality, balanced, performance or ultra_performance): the game
  * renders its scene at the output size over the scale and FSR or DLSS brings it back to the output size
- * (gpu/shadps4/video_core/renderer_vulkan/vk_drive_aa.cpp). DriveClub 1.28 keeps its output size in the code (the
+ * (gpu/renderer/video_core/renderer_vulkan/vk_drive_aa.cpp). DriveClub 1.28 keeps its output size in the code (the
  * immediates of mov r8d / mov r9d at +0x754c19 / +0x754c1f, which the resolution patches change) and its render size
  * in data (+0x12d0544, +0x12d0554, as the "Internal resolution" patches): the render size is set here, after the
  * patches, so it follows any output size, widescreen ones too. Both multiples of 8. */
@@ -1161,7 +1162,7 @@ static void apply_ui_resolution(unsigned char *image, uint64_t size) {
 static void apply_upscale_render_size(unsigned char *image, uint64_t size) {
     static const struct { const char *name; float scale; } scales[] = {
         {"quality", 1.5f}, {"balanced", 1.7f}, {"performance", 2.0f}, {"ultra_performance", 3.0f}};
-    const char *aa=getenv("BB_AA"), *want=getenv("BB_AA_SCALE");
+    const char *aa=getenv("DC_AA"), *want=getenv("DC_AA_SCALE");
     if (!aa || (strcmp(aa,"dlss") && strcmp(aa,"fsr3")) || !want) return;
     float scale=0.0f;
     for (size_t i=0;i<sizeof scales/sizeof *scales;++i) if (!strcmp(want,scales[i].name)) scale=scales[i].scale;
@@ -1180,14 +1181,14 @@ static void apply_upscale_render_size(unsigned char *image, uint64_t size) {
 }
 /* The game's render height once the patches and upscaling are applied, read before they are (the GPU starts first):
  * the last patch-file write over +0x12d0554 (or the output height at +0x754c21 over the upscale factor), else the
- * eboot's own. The GPU places its per-draw buffers by it (gpu/shadps4/video_core/buffer_cache/buffer.cpp). */
+ * eboot's own. The GPU places its per-draw buffers by it (gpu/renderer/video_core/buffer_cache/buffer.cpp). */
 static uint32_t peek_patched_u32(const unsigned char *image, uint64_t size, const char *patch_file, uint64_t at) {
     uint32_t value=0;
     if (at+4<=size) memcpy(&value,image+at,4);
     FILE *f=patch_file ? fopen(patch_file,"rb") : NULL;
     char magic[8];
     if (!f) return value;
-    if (fread(magic,1,8,f)==8 && !memcmp(magic,"BBPATCH2",8)) {
+    if (fread(magic,1,8,f)==8 && !memcmp(magic,"DCPATCH2",8)) {
         read64(f);
         const uint64_t count=read64(f);
         for (uint64_t i=0;i<count;++i) {
@@ -1205,7 +1206,7 @@ static uint32_t peek_patched_u32(const unsigned char *image, uint64_t size, cons
 static int32_t planned_render_height(const unsigned char *image, uint64_t size, const char *patch_file) {
     static const struct { const char *name; float scale; } scales[] = {
         {"quality", 1.5f}, {"balanced", 1.7f}, {"performance", 2.0f}, {"ultra_performance", 3.0f}};
-    const char *aa=getenv("BB_AA"), *want=getenv("BB_AA_SCALE");
+    const char *aa=getenv("DC_AA"), *want=getenv("DC_AA_SCALE");
     if (aa && (!strcmp(aa,"dlss") || !strcmp(aa,"fsr3")) && want) {
         for (size_t i=0;i<sizeof scales/sizeof *scales;++i) {
             if (strcmp(want,scales[i].name)) continue;
@@ -1220,10 +1221,10 @@ static int32_t planned_render_height(const unsigned char *image, uint64_t size, 
  * viewportquality.xml (static_objects 0.02 in a race), so barriers and trees appeared from nothing as the car came
  * closer. eboot 1.28 +0x60ff90 copies a view's quality tag into its cull parameters: +0x60ffcb the shadow view's
  * shadowCullThreshold, +0x60ffd8 cullThreshold and cullThresholdZPass (vmovss xmm0,[r14+x]; vmovss [rbx+y],xmm0).
- * Both go through a thunk that multiplies each value, then back to +0x60ffee. BB_CULL_SCALE (default 0.25: objects
+ * Both go through a thunk that multiplies each value, then back to +0x60ffee. DC_CULL_SCALE (default 0.25: objects
  * stay until about 7 pixels tall at 1440p; as fast as the game, where 0 cost ~6 FPS in the 1% lows) and
- * BB_CULL_SCALE_SHADOW (default 0.25) set the factors, 1 keeps the game's. The depth pre-pass (cullThresholdZPass,
- * 0.35: only large occluders) keeps the game's unless BB_CULL_SCALE_ZPASS says otherwise: scaling it draws every
+ * DC_CULL_SCALE_SHADOW (default 0.25) set the factors, 1 keeps the game's. The depth pre-pass (cullThresholdZPass,
+ * 0.35: only large occluders) keeps the game's unless DC_CULL_SCALE_ZPASS says otherwise: scaling it draws every
  * small object again in that pass. */
 static float cull_factor(const char *name, float fallback) {
     const char *env=getenv(name);
@@ -1233,12 +1234,12 @@ static float cull_factor(const char *name, float fallback) {
 static void apply_raindrop_resolution(unsigned char *image, uint64_t size) {
     /* Windscreen raindrop heightmap (0x509a400000, R8G8Unorm) and normal map (0x501abf8000,
      * R5G6B5Unorm) are hardcoded to 2048x1024 in eboot 1.28 regardless of render resolution.
-     * BB_RAINDROP_RES=2 (default) doubles both to 4096x2048 (4x texels); 1 keeps stock 2048x1024.
-     * BB_RAINDROP_HQ_FMT=0 (default) keeps stock R5G6B5, 1 promotes normal map to R8G8B8A8_UNORM
+     * DC_RAINDROP_RES=2 (default) doubles both to 4096x2048 (4x texels); 1 keeps stock 2048x1024.
+     * DC_RAINDROP_HQ_FMT=0 (default) keeps stock R5G6B5, 1 promotes normal map to R8G8B8A8_UNORM
      * (enum 0x01), 2 promotes to R16G16B16A16_UNORM (enum 0x25). */
-    const char *res_env = getenv("BB_RAINDROP_RES");
+    const char *res_env = getenv("DC_RAINDROP_RES");
     const int scale = res_env && *res_env ? atoi(res_env) : 2;
-    const char *fmt_env = getenv("BB_RAINDROP_HQ_FMT");
+    const char *fmt_env = getenv("DC_RAINDROP_HQ_FMT");
     const int hq_fmt = fmt_env && *fmt_env ? atoi(fmt_env) : 0;
     if ((scale != 2 && scale != 4) && hq_fmt <= 0) return;
     if (size < 0x617af2) return;
@@ -1293,8 +1294,8 @@ static void apply_raindrop_resolution(unsigned char *image, uint64_t size) {
 
 static void apply_cull_scale(unsigned char *image, uint64_t size) {
     if (size<0x60fff0) return;
-    const float scales[3]={cull_factor("BB_CULL_SCALE",0.25f),cull_factor("BB_CULL_SCALE_ZPASS",1.0f),
-                           cull_factor("BB_CULL_SCALE_SHADOW",0.25f)};
+    const float scales[3]={cull_factor("DC_CULL_SCALE",0.25f),cull_factor("DC_CULL_SCALE_ZPASS",1.0f),
+                           cull_factor("DC_CULL_SCALE_SHADOW",0.25f)};
     if (scales[0]==1.0f && scales[1]==1.0f && scales[2]==1.0f) return;
     static const unsigned char expect[]={0xc4,0xc1,0x7a,0x10,0x46,0x38,0xc5,0xfa,0x11,0x43,0x0c,0xeb,0x16,
                                          0xc4,0xc1,0x7a,0x10,0x46,0x30,0xc5,0xfa,0x11,0x43,0x0c,
@@ -1335,10 +1336,10 @@ static void apply_cull_scale(unsigned char *image, uint64_t size) {
 void runtime_restart(void) {
     fflush(NULL);
 #ifdef _WIN32
-    /* run.py sets BB_RESTART_COMMAND: the launch command line, started again (new patches). */
-    const char *command=getenv("BB_RESTART_COMMAND");
+    /* run.py sets DC_RESTART_COMMAND: the launch command line, started again (new patches). */
+    const char *command=getenv("DC_RESTART_COMMAND");
     puts("Runtime: restarting through run.py");
-    if (!command || !*command) { fputs("runtime_restart: BB_RESTART_COMMAND is not set\n",stderr); _exit(1); }
+    if (!command || !*command) { fputs("runtime_restart: DC_RESTART_COMMAND is not set\n",stderr); _exit(1); }
     char *line=_strdup(command);
     /* Same output handles: a launcher reading the game's log keeps reading the new launch. */
     STARTUPINFOA startup={.cb=sizeof(startup),.dwFlags=STARTF_USESTDHANDLES,
@@ -1353,12 +1354,12 @@ void runtime_restart(void) {
     runtime_ffb_release("restart");
     TerminateProcess(GetCurrentProcess(),0);
 #else
-    /* The packaged AppImage sets BB_RESTART_COMMAND to the AppImage itself; from a source tree the
+    /* The packaged AppImage sets DC_RESTART_COMMAND to the AppImage itself; from a source tree the
      * restart goes through run.sh, which reads the settings the launcher wrote. */
-    const char *command=getenv("BB_RESTART_COMMAND");
+    const char *command=getenv("DC_RESTART_COMMAND");
     puts(command && *command ? "Runtime: restarting" : "Runtime: restarting through run.sh");
 #ifdef __APPLE__
-    bb_mac_close_from(3);
+    dc_mac_close_from(3);
 #else
     syscall(SYS_close_range, 3u, ~0u, 0u);
 #endif
@@ -1380,7 +1381,7 @@ static DWORD WINAPI hang_watchdog(LPVOID unused) {
     int reports = 0, reported_this_freeze = 0;
     for (;;) {
         Sleep(1000);
-        const unsigned long long count = bbgpu_flip_count();
+        const unsigned long long count = dcgpu_flip_count();
         const ULONGLONG now = GetTickCount64();
         if (count != last_count) {
             last_count = count;
@@ -1391,7 +1392,7 @@ static DWORD WINAPI hang_watchdog(LPVOID unused) {
         if (!count || reported_this_freeze || reports >= 3 || now - last_change < 15000) continue;
         reported_this_freeze = 1;
         ++reports;
-        bbgpu_print_recent_passes();
+        dcgpu_print_recent_passes();
         runtime_diag_print(stdout); /* before any thread is suspended: it takes a lock */
         runtime_rwlock_dump(stdout);
         printf("Hang: no frame presented for %llu s (uptime %llu s); threads:", (unsigned long long)((now - last_change) / 1000),
@@ -1505,23 +1506,23 @@ static void print_system_info(void) {
         printf("System: running under Wine/Proton %s", wine ? wine() : "?");
         fputc(10, stdout);
     }
-    const char *summary = getenv("BB_SETTINGS_SUMMARY");
+    const char *summary = getenv("DC_SETTINGS_SUMMARY");
     if (summary && *summary) printf("Launcher: %s\n", summary);
     {
-        const char *note = getenv("BB_PREFLIGHT_NOTE");
+        const char *note = getenv("DC_PREFLIGHT_NOTE");
         if (note && *note) printf("Launcher warning: %s\n", note);
     }
-    /* BB_* variables that test scripts or the launcher set (the ones that hold paths or names are left out). */
+    /* DC_* variables that test scripts or the launcher set (the ones that hold paths or names are left out). */
     {
         char *block = GetEnvironmentStringsA();
         if (block) {
             int shown = 0;
             for (const char *entry = block; *entry; entry += strlen(entry) + 1) {
-                if (strncmp(entry, "BB_", 3) != 0) continue;
-                if (!strncmp(entry, "BB_SETTINGS_SUMMARY=", 20) || !strncmp(entry, "BB_USER_NAME=", 13) ||
-                    !strncmp(entry, "BB_CRASH_DIR=", 13) || !strncmp(entry, "BB_GPU_USER_DIR=", 16) ||
-                    !strncmp(entry, "BB_CONFIG=", 10) || !strncmp(entry, "BB_TOGGLE_FILE=", 15) ||
-                    !strncmp(entry, "BB_DUMP_DIR=", 12) || !strncmp(entry, "BB_CAPTURE_DIR=", 15))
+                if (strncmp(entry, "DC_", 3) != 0) continue;
+                if (!strncmp(entry, "DC_SETTINGS_SUMMARY=", 20) || !strncmp(entry, "DC_USER_NAME=", 13) ||
+                    !strncmp(entry, "DC_CRASH_DIR=", 13) || !strncmp(entry, "DC_GPU_USER_DIR=", 16) ||
+                    !strncmp(entry, "DC_CONFIG=", 10) || !strncmp(entry, "DC_TOGGLE_FILE=", 15) ||
+                    !strncmp(entry, "DC_DUMP_DIR=", 12) || !strncmp(entry, "DC_CAPTURE_DIR=", 15))
                     continue;
                 if (!shown) printf("Environment:");
                 printf(" %s", entry);
@@ -1533,10 +1534,40 @@ static void print_system_info(void) {
     }
 }
 #endif
+#ifdef __linux__
+/* RADV on GCN 3 to 5 parts and the BC-250 shows tile-sized wrong depth-compressed blocks and missing
+   geometry; RADV_DEBUG=nohiz fixes it at little cost. The driver reads the variable when the Vulkan
+   instance is created, so the GPU is asked in a child process first. A RADV_DEBUG of the player's
+   own, or DC_AUTO_NOHIZ=0, leaves it alone. */
+static void apply_radv_depth_workaround(void) {
+    const char *off = getenv("DC_AUTO_NOHIZ");
+    if (getenv("RADV_DEBUG") || (off && off[0] == '0')) return;
+    FILE *query = popen("\"/proc/self/exe\" --gpu-name 2>/dev/null", "r");
+    if (!query) return;
+    char name[256] = "";
+    if (!fgets(name, sizeof name, query)) name[0] = 0;
+    pclose(query);
+    if (!name[0] && access("/proc/driver/nvidia/version", F_OK) == 0) {
+        fprintf(stderr, "Vulkan: an NVIDIA driver is installed but no Vulkan device started. After a driver "
+                        "update, stale Vulkan driver files (nvidia_icd.json, libGLX_nvidia) often cause this: "
+                        "reinstall the driver or restart the system.\n");
+    }
+    static const char *const chips[] = {"(RADV TONGA", "(RADV ICELAND", "(RADV CARRIZO", "(RADV FIJI", "(RADV STONEY",
+        "(RADV POLARIS", "(RADV VEGA", "(RADV RAVEN", "(RADV RENOIR", "(RADV GFX1013"};
+    for (size_t i = 0; i < sizeof chips / sizeof *chips; ++i) {
+        if (strstr(name, chips[i])) {
+            setenv("RADV_DEBUG", "nohiz", 1);
+            fprintf(stderr, "RADV: %.*s: RADV_DEBUG=nohiz (DC_AUTO_NOHIZ=0: off)\n", (int)strcspn(name, "\n"), name);
+            return;
+        }
+    }
+}
+#endif
+
 #ifdef __APPLE__
-/* Cocoa needs the first thread for the window (compat_macos.c bb_mac_main). */
+/* Cocoa needs the first thread for the window (compat_macos.c dc_mac_main). */
 static int probe_main(int argc, char **argv);
-int main(int argc, char **argv) { return bb_mac_main(probe_main, argc, argv); }
+int main(int argc, char **argv) { return dc_mac_main(probe_main, argc, argv); }
 static int probe_main(int argc, char **argv) {
 #else
 int main(int argc, char **argv) {
@@ -1560,6 +1591,10 @@ int main(int argc, char **argv) {
     guest_cpu_init(runtime_low_map);
 #endif
     if (argc == 2 && !strcmp(argv[1], "--vulkan-only")) return vulkan_smoke();
+    if (argc == 2 && !strcmp(argv[1], "--gpu-name")) return vulkan_device_name();
+#ifdef __linux__
+    apply_radv_depth_workaround();
+#endif
 #if defined(_WIN32) || defined(__APPLE__)
     /* The PS4 user range must stay free of host allocations (GPU driver, heaps), and the guest
      * TCB needs one of the 64 TEB TLS slots before DLLs (Vulkan drivers) take them. */
@@ -1590,7 +1625,7 @@ int main(int argc, char **argv) {
         FILE *profile=fopen(content_profile,"rb");
         unsigned char data[28];
         if (!profile) fail("cannot open content profile");
-        if (fread(data,1,sizeof(data),profile)!=sizeof(data) || fgetc(profile)!=EOF || memcmp(data,"BBCONT01",8)) fail("invalid content profile");
+        if (fread(data,1,sizeof(data),profile)!=sizeof(data) || fgetc(profile)!=EOF || memcmp(data,"DCCONT01",8)) fail("invalid content profile");
         fclose(profile);
         uint32_t values[5];
         for (unsigned i=0;i<5;++i) {
@@ -1612,9 +1647,9 @@ int main(int argc, char **argv) {
         sfo_value(sfo,"TITLE_ID",serial,sizeof(serial),NULL);
         sfo_value(sfo,"TITLE",title,sizeof(title),NULL);
         sfo_value(sfo,"APP_VER",version,sizeof(version),NULL);
-        bbnet_configure(app0,serial,title,version);
+        dcnet_configure(app0,serial,title,version);
     }
-    bbgpu_register_kernel();
+    dcgpu_register_kernel();
 #ifdef _WIN32
     SYSTEM_INFO system_info; GetSystemInfo(&system_info); page_size = system_info.dwPageSize;
     AddVectoredExceptionHandler(1, vectored_fault);
@@ -1624,12 +1659,12 @@ int main(int argc, char **argv) {
     _set_invalid_parameter_handler(on_invalid_parameter);
     _set_purecall_handler(on_pure_call);
     SetConsoleCtrlHandler(console_closing,TRUE);
-    if (BB_DIAGNOSTIC_ENV("BB_STRICT_HANDLES")) {
+    if (DC_DIAGNOSTIC_ENV("DC_STRICT_HANDLES")) {
         PROCESS_MITIGATION_STRICT_HANDLE_CHECK_POLICY strict={0};
         strict.RaiseExceptionOnInvalidHandleReference=1;
         strict.HandleExceptionsPermanentlyEnabled=1;
         if (!SetProcessMitigationPolicy(ProcessStrictHandleCheckPolicy,&strict,sizeof(strict)))
-            fprintf(stderr,"BB_STRICT_HANDLES: policy not set (%lu)\n",GetLastError());
+            fprintf(stderr,"DC_STRICT_HANDLES: policy not set (%lu)\n",GetLastError());
     }
     (void)timeout_seconds; /* no watchdog on Windows */
 #else
@@ -1648,17 +1683,17 @@ int main(int argc, char **argv) {
     FILE *f = fopen(argv[1], "rb");
     if (!f) fail("cannot open boot file; run prepare.py first");
     char magic[8];
-    if (fread(magic, 1, 8, f) != 8 || (memcmp(magic, "BBPROBE1", 8) && memcmp(magic, "BBPROBE2", 8) && memcmp(magic,"BBPROBE3",8) && memcmp(magic,"BBPROBE4",8) && memcmp(magic,"BBPROBE5",8) && memcmp(magic,"BBPROBE6",8))) fail("bad boot file signature");
+    if (fread(magic, 1, 8, f) != 8 || (memcmp(magic, "DCPROBE1", 8) && memcmp(magic, "DCPROBE2", 8) && memcmp(magic,"DCPROBE3",8) && memcmp(magic,"DCPROBE4",8) && memcmp(magic,"DCPROBE5",8) && memcmp(magic,"DCPROBE6",8))) fail("bad boot file signature");
     uint64_t size = read64(f), entry = read64(f), ns = read64(f), nr = read64(f);
     import_count = read64(f);
-    uint64_t capabilities = memcmp(magic, "BBPROBE1", 8) ? read64(f) : 0;
+    uint64_t capabilities = memcmp(magic, "DCPROBE1", 8) ? read64(f) : 0;
     if (capabilities & ~UINT64_C(1)) fail("unknown runtime capabilities");
     runtime_start(strict_imports ? 0 : capabilities);
     if (!size || size > 512*1024*1024 || entry >= size || !ns || ns > 64 || nr > 1000000 || import_count > 100000)
         fail("boot file limits exceeded");
-    int named=!memcmp(magic,"BBPROBE6",8);
-    int multi=!memcmp(magic,"BBPROBE5",8) || named;
-    int linked=!memcmp(magic,"BBPROBE3",8) || !memcmp(magic,"BBPROBE4",8) || multi;
+    int named=!memcmp(magic,"DCPROBE6",8);
+    int multi=!memcmp(magic,"DCPROBE5",8) || named;
+    int linked=!memcmp(magic,"DCPROBE3",8) || !memcmp(magic,"DCPROBE4",8) || multi;
     int native_libc=linked && !strict_imports && (capabilities&1);
     uint64_t main_tls[4]={0};
     uint64_t nb=0,procparam=0;
@@ -1666,8 +1701,8 @@ int main(int argc, char **argv) {
     uint64_t *binding_kinds=calloc(import_count ? import_count : 1,sizeof(*binding_kinds));
     if (!bindings || !binding_kinds) fail("allocation failed");
     if (multi) {
-        /* BBPROBE5: procparam, eboot TLS, module table, bindings (link_modules.py).
-         * BBPROBE6: each module also has its flags and file name (launcher/prepare.cpp). */
+        /* DCPROBE5: procparam, eboot TLS, module table, bindings (link_modules.py).
+         * DCPROBE6: each module also has its flags and file name (launcher/prepare.cpp). */
         procparam=read64(f);
         for (int i=0;i<4;++i) main_tls[i]=read64(f);
         module_count=read64(f);
@@ -1689,7 +1724,7 @@ int main(int argc, char **argv) {
         x->base=read64(f); x->size=read64(f); x->init=read64(f);
         x->tls_address=read64(f); x->tls_memsz=read64(f); x->tls_filesz=read64(f); x->tls_module=2; nb=read64(f);
         procparam=read64(f);
-        if (!memcmp(magic,"BBPROBE4",8)) for (int i=0;i<4;++i) main_tls[i]=read64(f);
+        if (!memcmp(magic,"DCPROBE4",8)) for (int i=0;i<4;++i) main_tls[i]=read64(f);
     }
     if (linked) {
         if (main_tls[1]>main_tls[2] || main_tls[2]>1024*1024 || main_tls[0]>size ||
@@ -1756,7 +1791,7 @@ int main(int argc, char **argv) {
     if (fread(image, 1, size, f) != size || fgetc(f) != EOF) fail("incorrect memory image size");
     fclose(f);
     if (!cpu_only) {
-        char title[128]="Bloodborne", serial[16]="UNKNOWN", sfo[4096];
+        char title[128]="DriveClub", serial[16]="UNKNOWN", sfo[4096];
         uint32_t attributes=0;
         snprintf(sfo,sizeof(sfo),"%s/sce_sys/param.sfo",app0 ? app0 : ".");
         sfo_value(sfo,"TITLE",title,sizeof(title),NULL);
@@ -1768,11 +1803,11 @@ int main(int argc, char **argv) {
         uint32_t out_h = peek_patched_u32(image, size, patch_file, 0x754c21);
         if (out_w < 640 || out_w > 16384) out_w = 1920;
         if (out_h < 360 || out_h > 8640) out_h = 1080;
-        BbGpuConfig gpu={title,serial,user_dir ? user_dir : "user",(uint32_t)sdk,attributes,out_w,out_h,
+        DcGpuConfig gpu={title,serial,user_dir ? user_dir : "user",(uint32_t)sdk,attributes,out_w,out_h,
                          planned_render_height(image,size,patch_file)};
         gpu_enabled=1; /* page tracking starts while the rasterizer registers guest memory */
-        if (bbgpu_init(&gpu)) fail("GPU initialization failed");
-        printf("GPU: window and Vulkan presenter ready; SDK 0x%08x, %u HLE symbols\n",(unsigned)sdk,bbgpu_symbol_count());
+        if (dcgpu_init(&gpu)) fail("GPU initialization failed");
+        printf("GPU: window and Vulkan presenter ready; SDK 0x%08x, %u HLE symbols\n",(unsigned)sdk,dcgpu_symbol_count());
 #ifdef _WIN32
         CreateThread(NULL,0,hang_watchdog,NULL,0,NULL);
         list_third_party_modules(stdout,"Third-party modules:");
@@ -1828,7 +1863,7 @@ int main(int argc, char **argv) {
 #if defined(_WIN32) || defined(__APPLE__)
     printf("Guest TCB loads redirected to the TEB TLS slot: %" PRIu64 "\n", patch_tcb_loads(segments, ns));
 #endif
-    const char *sse4a_rewrite=getenv("BB_SSE4A_REWRITE"); /* 1 forces it on, 0 leaves every site to the fault handler */
+    const char *sse4a_rewrite=getenv("DC_SSE4A_REWRITE"); /* 1 forces it on, 0 leaves every site to the fault handler */
     if (sse4a_rewrite ? strcmp(sse4a_rewrite,"0")!=0 : !host_has_sse4a()) {
         uint64_t left, rewritten=rewrite_sse4a(segments, ns, size, &left);
         printf("SSE4a: %" PRIu64 " guest EXTRQ rewritten, %" PRIu64 " left to the fault handler\n", rewritten, left);
@@ -1844,7 +1879,7 @@ int main(int argc, char **argv) {
          * so CFG-guided Ivy Bridge rewriting only touches genuine instructions, never .rodata. */
         uint64_t max_roots = 1 + module_count + import_count + nr;
         uint64_t *ivy_roots = malloc((size_t)(max_roots * sizeof(*ivy_roots)));
-        BbIvySegment *ivy_segs = malloc((size_t)(ns * sizeof(*ivy_segs)));
+        DcIvySegment *ivy_segs = malloc((size_t)(ns * sizeof(*ivy_segs)));
         if (ivy_roots && ivy_segs) {
             uint64_t rcount = 0;
             for (uint64_t i = 0; i < ns; ++i) {
@@ -1867,7 +1902,7 @@ int main(int argc, char **argv) {
                     }
                 }
             }
-            bbgpu_ivy_rewrite_guest(image, size, ivy_segs, ns, ivy_roots, rcount);
+            dcgpu_ivy_rewrite_guest(image, size, ivy_segs, ns, ivy_roots, rcount);
         }
         free(ivy_roots);
         free(ivy_segs);

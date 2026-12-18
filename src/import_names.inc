@@ -1,5 +1,5 @@
 /* NID -> symbol name (first 11 characters of the import key). Names from public PS4 symbol
- * lists as collected in shadPS4 aerolib. Generated from the loaded eboot + linked modules; see docs/PORT_NOTES.md. */
+ * lists as collected in the symbol tables. Generated from the loaded eboot + linked modules; see docs/PORT_NOTES.md. */
 {"fJgP+wqifno","Func_7C980FFB0AA27E7A"},
 {"+8e7wXLmjds","sceNpMatching2SetDefaultRequestOptParam"},
 {"+AFvOEXrKJk","sceGnmSetEmbeddedVsShader"},

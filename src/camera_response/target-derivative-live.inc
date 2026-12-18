@@ -1,7 +1,7 @@
 #include "target-derivative-core.inc"
 static QTargetHistory qtarget_histories[64];static SRWLOCK qtarget_lock=SRWLOCK_INIT;
 static void qtarget_forget_all(void){AcquireSRWLockExclusive(&qtarget_lock);memset(qtarget_histories,0,sizeof qtarget_histories);ReleaseSRWLockExclusive(&qtarget_lock);}
-static int qtarget_requested(void){const char*p=camera_fix_getenv("BB_CAMERA_TARGET_Q_DERIVATIVE");return p&&!strcmp(p,"1");}
+static int qtarget_requested(void){const char*p=camera_fix_getenv("DC_CAMERA_TARGET_Q_DERIVATIVE");return p&&!strcmp(p,"1");}
 static void qtarget_filter_impl(void*self,float dt,int reset){
  int64_t us,t=0,clock_dt=0;uintptr_t clock=0,binding=0;unsigned kind=0,frame=0;float velocity[6],derivative[6];
  if(!crs_native_us(dt,&us)||!camera_pose_read(runtime_image_base+0x1911100,&clock,8)||!camera_pose_read(clock+0x970,&clock,8)||!camera_pose_read(clock+0x1e0,&clock,8)||!camera_pose_read(clock+0x58,&t,8)||!camera_pose_read(clock+0x60,&clock_dt,8)||us!=clock_dt||

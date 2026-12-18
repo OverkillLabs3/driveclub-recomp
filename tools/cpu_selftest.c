@@ -1,4 +1,4 @@
-/* Guest CPU self-test: small x86-64 functions run through the guest CPU (FEXCore on ARM64, out/fex/libbbcpu.so)
+/* Guest CPU self-test: small x86-64 functions run through the guest CPU (FEXCore on ARM64, out/fex/libdccpu.so)
  * without the game. Checks the crossings the runtime uses (host calls guest, guest calls host, nested calls,
  * vector arguments, SSE/AVX, locked atomics, RDTSC, several threads) and times the JIT.
  * build.sh builds it as out/dc-cpu-selftest; `run.sh --cpu-selftest` (the AppImage too) runs it, `--quick`

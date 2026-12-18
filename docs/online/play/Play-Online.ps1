@@ -82,7 +82,7 @@ if (Test-Path (Join-Path $PSScriptRoot 'override-0.tss')) {
     if (-not (Test-Path $f)) { '<< Config >>' | Set-Content $f -Encoding ascii }
 }
 
-$env:BB_ONLINE = '1'
-$env:BB_NP_LOCAL = $settings.name
-$env:BB_COOP_SERVER = $server
+$env:DC_ONLINE = '1'
+$env:DC_NP_LOCAL = $settings.name
+$env:DC_COOP_SERVER = $server
 Start-Process (Join-Path $root 'DriveClub.exe') -WorkingDirectory $root

@@ -5,7 +5,7 @@
  */
 #include "late-sensor-q-tombstone-core.inc"
 static int lsqt_enabled;static LsqtLease lsqt_leases[LSQ_TRACKS];
-static void lsqt_init(void){const char*f=camera_fix_getenv("BB_PRIVATE_LATE_Q_TOMBSTONE");lsqt_enabled=lsq_enabled&&f&&!strcmp(f,"1");if(lsqt_enabled)puts("PrivateLateQTombstone: data reset preserves known unavailable Replay; real observed native birth/death/rebind retires identity; mode-exit predicate not yet established");}
+static void lsqt_init(void){const char*f=camera_fix_getenv("DC_PRIVATE_LATE_Q_TOMBSTONE");lsqt_enabled=lsq_enabled&&f&&!strcmp(f,"1");if(lsqt_enabled)puts("PrivateLateQTombstone: data reset preserves known unavailable Replay; real observed native birth/death/rebind retires identity; mode-exit predicate not yet established");}
 /* Caller already holds LSQ; never call a registry/HSQ/GFR/RPQ callback here. */
 static void lsqt_invalidate_locked(uintptr_t actor,uintptr_t raw_state){if(lsqt_enabled)lsqt_invalidate_data(&lsq_store,actor,raw_state);else lsq_forget(&lsq_store,actor,raw_state);}
 static int lsqt_commit_binding(const void*point){

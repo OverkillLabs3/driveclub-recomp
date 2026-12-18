@@ -1,4 +1,4 @@
-// bbport: host threads that may call guest code (AvPlayer allocator callbacks).
+// host threads that may call guest code (AvPlayer allocator callbacks).
 // Each thread gets a guest TCB (GS base, TLS) from the C runtime before running.
 #pragma once
 #include <atomic>
@@ -35,7 +35,7 @@ public:
     // sceAvPlayerClose): the handle is taken out under the lock and joined outside it, so a join never
     // runs on a handle another thread detached (that read freed thread memory: a crash in
     // _pthread_join when the intro video closed).
-    // bbport: these are called from guest code, which a C++ exception cannot unwind: a failed
+    // these are called from guest code, which a C++ exception cannot unwind: a failed
     // join is logged and the thread detached instead.
     void Join() {
         std::jthread joining;

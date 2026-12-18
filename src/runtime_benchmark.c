@@ -1,4 +1,4 @@
-/* Benchmark mode (BB_BENCHMARK, off by default): boot straight into an event, let the game's AI drive the
+/* Benchmark mode (DC_BENCHMARK, off by default): boot straight into an event, let the game's AI drive the
  * player's car for a fixed time, write a frame-time summary to the log and exit.
  *
  * The game ships its own Lua autotest framework (scripts/lua/testing, scripts/autotest/lua) and starts a test
@@ -6,13 +6,13 @@
  * own (the template below, nothing taken from the game) to <user>/benchmark, serves that folder like a mods
  * folder, and gives the game the -luaautotest argument. The script skips the intro, starts the event with the
  * game's Automation.Go, skips the pre-race cameras, hands the car to the AI and then opens the path
- * "bb_benchmark/racing", which this file sees in runtime_benchmark_marker (the file does not exist; the open
+ * "dc_benchmark/racing", which this file sees in runtime_benchmark_marker (the file does not exist; the open
  * fails and the game carries on). From then on each flip interval is kept; after the warm-up and the run time
  * the summary is printed and the process exits.
  *
  * The launcher's Benchmark card sets all of this for the player; DriveClub.exe --play passes it on as well:
- *   BB_BENCHMARK=1                       all defaults
- *   BB_BENCHMARK=track=chile_race_track_v1,car=fe_f12,tod=18,seconds=60
+ *   DC_BENCHMARK=1                       all defaults
+ *   DC_BENCHMARK=track=chile_race_track_v1,car=fe_f12,tod=18,seconds=60
  * key=value pairs, separated by ',' (values: letters, digits and '_' only; they go into Lua source):
  *   track    world name, "Track Name" in newdata/tracks.csv (default canada_road_circuit_02_n, Fraser Valley).
  *            The launcher lists the circuits of the base game by name (kBenchTracks in
@@ -36,16 +36,16 @@
  *   seconds  s measured (default 60).        view     camera: chase, driverhead, attach (empty = game default).
  *   timeout  s from start until the race must run (default 240), else exit code 3.
  * The result line ("Benchmark: result mode=... avg_fps= low1_fps= low01_fps= p99_ms= max_ms= load_s=") goes to the
- * log and to <user>/benchmark/result.txt, or to BB_BENCHMARK_OUT=<file>, followed by a "ran ..." line: the settings
+ * log and to <user>/benchmark/result.txt, or to DC_BENCHMARK_OUT=<file>, followed by a "ran ..." line: the settings
  * the game ran with, read by the game itself (ran_with()). The lows are the average frame rate of
  * the slowest 1% and 0.1% of frames. Exit code 0 = done, 3 = the race did not start or the frames stopped.
- * BB_BENCHMARK_LUA=<host file>: Lua run inside the script (in a pcall) with `stage` set to "frontend", "loaded",
+ * DC_BENCHMARK_LUA=<host file>: Lua run inside the script (in a pcall) with `stage` set to "frontend", "loaded",
  * "racing" and "tick" (every 5 s while racing); say(text) there goes to the log. A debugging aid: the game's
  * own print output does not reach the log, so script messages go through a marker open (say:<text>). */
 #define _GNU_SOURCE
 #include "runtime.h"
 #include "guest_cpu.h"
-#include "../gpu/shim/bbport_ivy_isa.h"
+#include "../gpu/shim/ivy_isa.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -59,8 +59,8 @@
 #include <windows.h>
 #endif
 
-#define SCRIPT_GUEST "scripts/autotest/lua/bb_benchmark.lua"
-#define MARKER_PREFIX "/app0/bb_benchmark/"
+#define SCRIPT_GUEST "scripts/autotest/lua/dc_benchmark.lua"
+#define MARKER_PREFIX "/app0/dc_benchmark/"
 
 static struct {
     char track[64], car[64], mode[16], weather[16], view[24], drive[8], rain[48];
@@ -122,7 +122,7 @@ static int set_rain(const char *v, size_t n) {
     for (char *c = cfg.rain; *c; ++c) if (*c == '_') *c = ' ';
     return 1;
 }
-static char *probe_lua; /* BB_BENCHMARK_LUA contents */
+static char *probe_lua; /* DC_BENCHMARK_LUA contents */
 
 static int parse(const char *s) {
     if (!strcmp(s, "1") || !strcmp(s, "on")) return 1;
@@ -167,19 +167,19 @@ static int make_dirs(const char *path) {
 }
 
 /* The test script. It runs as a coroutine of the game's autotest component: the AutoTest:Wait* helpers yield
- * once per frame. Messages go to the game's log with a [BB_BENCHMARK] prefix. */
+ * once per frame. Messages go to the game's log with a [DC_BENCHMARK] prefix. */
 static const char script_template[] =
-    "-- Written by DriveClubGame for BB_BENCHMARK (src/runtime_benchmark.c). Not game data.\n"
+    "-- Written by DriveClubGame for DC_BENCHMARK (src/runtime_benchmark.c). Not game data.\n"
     "require(\"class\")\n"
     "require(\"autotesthelpers\")\n"
     "require(\"driveclub_testhelpers\")\n"
     "local track, car, mode, weather, view, rain = \"%s\", \"%s\", \"%s\", \"%s\", \"%s\", \"%s\"\n"
     "local tod, laps, ai = %d, %d, %s\n"
-    "local function mark(name) loadfile(\"bb_benchmark/\" .. name) end\n"
+    "local function mark(name) loadfile(\"dc_benchmark/\" .. name) end\n"
     "-- The game's print does not reach the log: messages also go through a marker open the runtime prints.\n"
     "local function say(text)\n"
     "  text = tostring(text)\n"
-    "  print(\"[BB_BENCHMARK] \" .. text .. \"\\n\")\n"
+    "  print(\"[DC_BENCHMARK] \" .. text .. \"\\n\")\n"
     "  mark(\"say:\" .. (string.gsub(string.sub(text, 1, 400), \"[^%%w%%s%%.:=_,%%-%%(%%)%%[%%]]\", \"?\")))\n"
     "end\n"
     "local function probe(stage)\n"
@@ -262,17 +262,17 @@ static void *watchdog(void *unused) {
 }
 
 void runtime_benchmark_configure(const char *user) {
-    const char *s = getenv("BB_BENCHMARK");
+    const char *s = getenv("DC_BENCHMARK");
     if (!s || !*s || !strcmp(s, "0") || !strcmp(s, "off")) return;
-    if (!parse(s)) { fprintf(stderr, "Benchmark: BB_BENCHMARK ignored\n"); return; }
+    if (!parse(s)) { fprintf(stderr, "Benchmark: DC_BENCHMARK ignored\n"); return; }
     snprintf(user_root, sizeof(user_root), "%s/benchmark", user);
     char dir[700], path[800];
     snprintf(dir, sizeof(dir), "%s/scripts/autotest/lua", user_root);
     if (!make_dirs(dir)) { fprintf(stderr, "Benchmark: cannot create %s\n", dir); return; }
-    snprintf(path, sizeof(path), "%s/bb_benchmark.lua.bin", dir);
+    snprintf(path, sizeof(path), "%s/dc_benchmark.lua.bin", dir);
     FILE *f = fopen(path, "wb");
     if (!f) { fprintf(stderr, "Benchmark: cannot write %s\n", path); return; }
-    const char *lua = getenv("BB_BENCHMARK_LUA");
+    const char *lua = getenv("DC_BENCHMARK_LUA");
     if (lua && *lua) {
         FILE *pf = fopen(lua, "rb");
         if (pf) {
@@ -283,14 +283,14 @@ void runtime_benchmark_configure(const char *user) {
             if (probe_lua && fread(probe_lua, 1, (size_t)size, pf) != (size_t)size) probe_lua[0] = 0;
             fclose(pf);
         } else {
-            fprintf(stderr, "Benchmark: cannot read BB_BENCHMARK_LUA %s\n", lua);
+            fprintf(stderr, "Benchmark: cannot read DC_BENCHMARK_LUA %s\n", lua);
         }
     }
     fprintf(f, script_template, cfg.track, cfg.car, cfg.mode, cfg.weather, cfg.view, cfg.rain, cfg.tod, cfg.laps,
             strcmp(cfg.drive, "ai") ? "false" : "true", probe_lua ? probe_lua : "");
     fclose(f);
     runtime_file_add_mods(user_root);
-    const char *o = getenv("BB_BENCHMARK_OUT");
+    const char *o = getenv("DC_BENCHMARK_OUT");
     snprintf(out_path, sizeof(out_path), "%s", o && *o ? o : "");
     if (!out_path[0]) snprintf(out_path, sizeof(out_path), "%s/result.txt", user_root);
     interval_cap = (size_t)(cfg.seconds + 1) * 1000;
@@ -399,17 +399,17 @@ static void ran_with(char *out, size_t size) {
     char render[32] = "unknown", output[32] = "unknown";
     if (rw >= 320 && rw <= 16384 && rh >= 200 && rh <= 16384) snprintf(render, sizeof(render), "%ux%u", rw, rh);
     if (ow >= 320 && ow <= 16384 && oh >= 200 && oh <= 16384) snprintf(output, sizeof(output), "%ux%u", ow, oh);
-    const char *cap = getenv("BB_FPS_CAP"), *limit = getenv("BB_FPS_LIMIT");
+    const char *cap = getenv("DC_FPS_CAP"), *limit = getenv("DC_FPS_LIMIT");
     const char *fps = cap && *cap ? cap : limit && *limit ? limit : "none";
 #define ENV(name, fallback) (getenv(name) && *getenv(name) ? getenv(name) : (fallback))
     snprintf(out, size,
              "ran render=%s output=%s fps_limit=%s vblank_hz=%s present=%s aa=%s aa_scale=%s frame_gen=%s frame_gen_x=%s "
              "aniso=%s mirror_rate=%s car_detail=%d opponent_detail=%d scenery_detail=%d hq_reflections=%d dynamic_res=%d "
              "dlc=%d fullscreen=%s",
-             render, output, fps, ENV("BB_VBLANK_HZ", "60"), ENV("BB_PRESENT_MODE", "default"), ENV("BB_AA", "off"),
-             ENV("BB_AA_SCALE", "native"), ENV("BB_FRAME_GEN", "off"), ENV("BB_FRAME_GEN_MULTIPLIER", "2"),
-             ENV("BB_ANISO", "auto"), ENV("BB_MIRROR_RATE", "1"), detail_car, detail_opponents, detail_scenery,
-             detail_reflections, detail_dynres, dlc_unlocked, ENV("BB_FULLSCREEN", "0"));
+             render, output, fps, ENV("DC_VBLANK_HZ", "60"), ENV("DC_PRESENT_MODE", "default"), ENV("DC_AA", "off"),
+             ENV("DC_AA_SCALE", "native"), ENV("DC_FRAME_GEN", "off"), ENV("DC_FRAME_GEN_MULTIPLIER", "2"),
+             ENV("DC_ANISO", "auto"), ENV("DC_MIRROR_RATE", "1"), detail_car, detail_opponents, detail_scenery,
+             detail_reflections, detail_dynres, dlc_unlocked, ENV("DC_FULLSCREEN", "0"));
 #undef ENV
 }
 
@@ -445,7 +445,7 @@ static void finish(double t) {
     ran_with(ran, sizeof(ran));
     printf("Benchmark: result %s\n", line);
     printf("Benchmark: %s\n", ran);
-    bbgpu_ivy_report();
+    dcgpu_ivy_report();
     FILE *f = fopen(out_path, "wb");
     if (f) { fprintf(f, "%s\n%s\n", line, ran); fclose(f); }
     else printf("Benchmark: cannot write %s\n", out_path);

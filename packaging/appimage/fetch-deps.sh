@@ -10,14 +10,14 @@
 # without this step when the distribution provides the libraries.
 #
 # Environment:
-#   BB_DEPS_DIR       install prefix (default: out/deps)
+#   DC_DEPS_DIR       install prefix (default: out/deps)
 #   SDL3_VERSION      default 3.4.18
 #   FFMPEG_VERSION    default 6.1.2
 #   VULKAN_HEADERS_VERSION, ROBIN_MAP_VERSION, VMA_VERSION
-#   BB_ARCH           target architecture when cross-compiling (with CC, CXX and CMAKE_TOOLCHAIN_FILE)
+#   DC_ARCH           target architecture when cross-compiling (with CC, CXX and CMAKE_TOOLCHAIN_FILE)
 set -euo pipefail
 cd -- "$(dirname -- "$0")/../.."
-deps=${BB_DEPS_DIR:-$PWD/out/deps}
+deps=${DC_DEPS_DIR:-$PWD/out/deps}
 sdl3_version=${SDL3_VERSION:-3.4.18}
 ffmpeg_version=${FFMPEG_VERSION:-6.1.2}
 vulkan_version=${VULKAN_HEADERS_VERSION:-vulkan-sdk-1.4.363.0}
@@ -125,8 +125,8 @@ if [ ! -f "$deps/ffmpeg/lib/libavformat.so.60" ]; then
     fi
     x86asm=--enable-x86asm
     command -v nasm >/dev/null || x86asm=--disable-x86asm
-    # BB_ARCH (aarch64, x86_64): cross-compile for that target with CC/CXX (and CMAKE_TOOLCHAIN_FILE for SDL3).
-    target_arch=${BB_ARCH:-$(uname -m)}
+    # DC_ARCH (aarch64, x86_64): cross-compile for that target with CC/CXX (and CMAKE_TOOLCHAIN_FILE for SDL3).
+    target_arch=${DC_ARCH:-$(uname -m)}
     cross=()
     [ "$target_arch" = x86_64 ] || x86asm=--disable-x86asm
     if [ "$target_arch" != "$(uname -m)" ]; then
@@ -157,6 +157,6 @@ cat > "$deps/deps.env" <<EOF
 export PKG_CONFIG_PATH="$deps/sdl3/lib/pkgconfig:$deps/ffmpeg/lib/pkgconfig\${PKG_CONFIG_PATH:+:\$PKG_CONFIG_PATH}"
 export CMAKE_PREFIX_PATH="$deps:$deps/sdl3:$deps/ffmpeg\${CMAKE_PREFIX_PATH:+:\$CMAKE_PREFIX_PATH}"
 export LD_LIBRARY_PATH="$deps/sdl3/lib:$deps/ffmpeg/lib\${LD_LIBRARY_PATH:+:\$LD_LIBRARY_PATH}"
-export BB_VULKAN_HEADERS="$deps/include"
+export DC_VULKAN_HEADERS="$deps/include"
 EOF
 echo "Dependencies ready in $deps (source $deps/deps.env)"

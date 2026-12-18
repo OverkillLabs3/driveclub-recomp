@@ -60,10 +60,10 @@ if [ "$repair" = 1 ] || [ ! -f "$data/prep/boot-linked.bin" ] || [ ! -f "$data/p
     printf '%s' "$stamp" > "$data/prep/.source"
 fi
 
-export BB_GPU_USER_DIR=${BB_GPU_USER_DIR:-$data/user}
-export BB_CRASH_DIR=${BB_CRASH_DIR:-$data/logs}
-export BB_CONFIG=${BB_CONFIG:-$data/user/driveclub.ini}
-export BB_TOGGLE_FILE=${BB_TOGGLE_FILE:-$data/user/toggles.txt}
+export DC_GPU_USER_DIR=${DC_GPU_USER_DIR:-$data/user}
+export DC_CRASH_DIR=${DC_CRASH_DIR:-$data/logs}
+export DC_CONFIG=${DC_CONFIG:-$data/user/driveclub.ini}
+export DC_TOGGLE_FILE=${DC_TOGGLE_FILE:-$data/user/toggles.txt}
 
 # trophies.tsv is read from the working directory.
 cd "$share"

@@ -1,11 +1,11 @@
-// void bbcpu_host_call(void *fn, const HostArgs *args, HostResult *result)
+// void dccpu_host_call(void *fn, const HostArgs *args, HostResult *result)
 // HostArgs: x[8] at 0, stack_count at 64, stack at 72, v[8] at 80. HostResult: x[2] at 0, v[2] at 16.
 // x8 also gets args->x[0]: a SysV callee returning a large structure takes its address in rdi.
     .text
-    .globl bbcpu_host_call
-    .type bbcpu_host_call, %function
+    .globl dccpu_host_call
+    .type dccpu_host_call, %function
     .p2align 4
-bbcpu_host_call:
+dccpu_host_call:
     stp x29, x30, [sp, #-32]!
     mov x29, sp
     str x19, [sp, #16]
@@ -40,5 +40,5 @@ bbcpu_host_call:
     ldr x19, [sp, #16]
     ldp x29, x30, [sp], #32
     ret
-    .size bbcpu_host_call, .-bbcpu_host_call
+    .size dccpu_host_call, .-dccpu_host_call
     .section .note.GNU-stack,"",%progbits

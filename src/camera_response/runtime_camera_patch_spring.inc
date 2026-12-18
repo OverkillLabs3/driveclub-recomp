@@ -1,7 +1,7 @@
 /* PRIVATE opt-in two-chase-spring native30 candidate. Original authored settings,
  * native substeps/clamps, raw world velocity, rigid SO(3) orientation resampling,
  * then original projection/sign gain at each canonical time. No strength blend.
- * BB_CAMERA_REFERENCE_SPRINGS=1 opts in. Default and unsupported targets use
+ * DC_CAMERA_REFERENCE_SPRINGS=1 opts in. Default and unsupported targets use
  * native passthrough. Type1/direct point-velocity targets only. Native observation
  * anchors before first force; absent that, raw history warms without prehistory.
  * Piecewise interpolation is
@@ -238,7 +238,7 @@ static void*camera_reference_destructor_hook(size_t offset,const unsigned char*e
     FlushInstructionCache(GetCurrentProcess(),image+offset,17);return code;
 }
 static void camera_dynamics_install(void) {
-    const char *enabled=camera_fix_getenv("BB_CAMERA_REFERENCE_SPRINGS");int requested=enabled&&atoi(enabled)!=0;
+    const char *enabled=camera_fix_getenv("DC_CAMERA_REFERENCE_SPRINGS");int requested=enabled&&atoi(enabled)!=0;
     if(!requested)return;
     static const unsigned char step[]={0x55,0x48,0x89,0xe5,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x53,0x50};
     static const unsigned char force[]={0xc5,0xfa,0x59,0xc1,0xc5,0xfa,0x58,0x47,0x10,0xc5,0xfa,0x11,0x47,0x10};

@@ -131,7 +131,7 @@ def main():
         '--output',
         type=Path,
         default=Path(__file__).resolve().parents[1]
-        / 'gpu/shadps4/video_core/renderer_vulkan/vehicle_motion_programs.inc',
+        / 'gpu/renderer/video_core/renderer_vulkan/vehicle_motion_programs.inc',
     )
     args = parser.parse_args()
     entries = []

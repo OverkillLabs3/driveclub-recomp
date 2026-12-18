@@ -40,7 +40,7 @@ static void hgg_runtime_forget(uintptr_t actor){
  AcquireSRWLockExclusive(&hgg_lock);for(unsigned i=0;i<HGG_OWNERS;++i)if(hgg_owners[i].used&&(!actor||hgg_owners[i].actor==actor))memset(hgg_owners+i,0,sizeof hgg_owners[i]);ReleaseSRWLockExclusive(&hgg_lock);
 }
 static int hgg_runtime_prepare(void){
- if(hgg_ready)return 1;const char*group=camera_fix_getenv("BB_CAMERA_HEAD_GROUP"),*write=camera_fix_getenv("BB_CAMERA_TEMPORAL_GROUP_WRITE"),*old=camera_fix_getenv("BB_CAMERA_HEAD_REFERENCE");
+ if(hgg_ready)return 1;const char*group=camera_fix_getenv("DC_CAMERA_HEAD_GROUP"),*write=camera_fix_getenv("DC_CAMERA_TEMPORAL_GROUP_WRITE"),*old=camera_fix_getenv("DC_CAMERA_HEAD_REFERENCE");
  if(!group||strcmp(group,"1")||!write||strcmp(write,"1")||!old||strcmp(old,"0"))return 0;
  uint32_t prefactor=0;if(!camera_pose_read((uintptr_t)image+0x12a769c,&prefactor,4)||prefactor!=UINT32_C(0x3f400000))return 0;
  if(!hgr_native_create(&hgg_arena,image,runtime_image_size,camera_pose_read))return 0;

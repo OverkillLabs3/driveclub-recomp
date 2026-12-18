@@ -5,7 +5,7 @@
  * Paths containing ".." components are rejected rather than normalized. */
 #define _GNU_SOURCE
 #include "runtime.h"
-#include "../gpu/shim/bbport_diagnostics.h"
+#include "../gpu/shim/diagnostics.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -24,7 +24,7 @@ typedef struct _stat64 HostStat;
 #define host_stat(path,s) _stat64(path,s)
 #define host_fstat(fd,s) _fstat64(fd,s)
 #define host_lseek _lseeki64
-#define O_DIRECTORY 0x40000000 /* bbport marker, removed before _open */
+#define O_DIRECTORY 0x40000000 /* marker, removed before _open */
 #else
 typedef struct stat HostStat;
 #define host_stat(path,s) stat(path,s)
@@ -120,7 +120,7 @@ static void log_io_error(const char *what, const char *guest, int err) {
  * car or a menu screen misses hundreds in a row: a run of 354 is a 150 ms frame, a 17-minute session had 13,453
  * misses, and its 30 s windows with misses were the ones with frames over 50 ms. The game folders hold ~140
  * loose files and are read-only, so a path found missing (or a folder found in none of them) stays missing:
- * both are remembered and answered without touching the disk. BB_FILE_MISS_CACHE=0 turns this off. */
+ * both are remembered and answered without touching the disk. DC_FILE_MISS_CACHE=0 turns this off. */
 #define MISS_SLOTS 16384 /* power of two; a long session misses ~4,000 distinct files in ~250 folders */
 enum { MISS_NONE, MISS_ABSENT, MISS_FOLDER };  /* MISS_ABSENT: no file or folder there; MISS_FOLDER: a folder */
 typedef struct { uint64_t hash; uint32_t offset, length; uint8_t kind; } MissSlot;
@@ -130,7 +130,7 @@ static size_t miss_names_size, miss_names_cap, miss_used;
 static uint64_t miss_slow, miss_fast, miss_slow_us, folders_absent;
 static int miss_cache_on(void) {
     static int v=-1;
-    if (v<0) { const char *e=getenv("BB_FILE_MISS_CACHE"); v=!(e && e[0]=='0'); }
+    if (v<0) { const char *e=getenv("DC_FILE_MISS_CACHE"); v=!(e && e[0]=='0'); }
     return v;
 }
 static uint64_t miss_hash(const char *key,size_t length) {
@@ -366,8 +366,8 @@ static File *get(int fd) {
     if (fd<3 || fd>=MAX_FILES || !files[fd].used) return NULL;
     return &files[fd];
 }
-/* BB_AUDIO_TRACE=1: sound file opens and failed reads (missing game sounds). */
-static int audio_trace(void) { static int v=-1; if (v<0) { const char *e=BB_DIAGNOSTIC_ENV("BB_AUDIO_TRACE"); v=e && e[0]=='1'; } return v; }
+/* DC_AUDIO_TRACE=1: sound file opens and failed reads (missing game sounds). */
+static int audio_trace(void) { static int v=-1; if (v<0) { const char *e=DC_DIAGNOSTIC_ENV("DC_AUDIO_TRACE"); v=e && e[0]=='1'; } return v; }
 /* Game mounts (including linked mod overlays) are read-only. Saves use other mounts. */
 static int game_path(const char *p) {
     if (!p || !*p) return 0;
@@ -428,7 +428,7 @@ static int64_t do_open(const char *guest,int flags,int mode) {
     pthread_mutex_unlock(&lock);
     if (opens<=300) printf("Runtime: open(%s) -> fd %d\n",guest,fd);
     if (audio_trace() && strstr(guest,"sound/")) printf("Audio trace: open(%s) -> fd %d, %lld bytes\n",guest,fd,(long long)s.st_size);
-    const char *mod_trace=BB_DIAGNOSTIC_ENV("BB_MOD_TRACE"), *mod_root=mod_trace ? getenv("BB_MODS_DIR") : NULL;
+    const char *mod_trace=DC_DIAGNOSTIC_ENV("DC_MOD_TRACE"), *mod_root=mod_trace ? getenv("DC_MODS_DIR") : NULL;
     if (mod_trace && mod_trace[0]=='1' && mod_root) {
         char actual[PATH_MAX],root[PATH_MAX];
         static unsigned traced;

@@ -21,9 +21,9 @@ int main(int argc,char **argv) {
     runtime_image_base=(uintptr_t)image;
     assert(fread(image,1,size,f)==(size_t)size);fclose(f);
     unsigned char *before=malloc(size);assert(before);memcpy(before,image,size);
-    _putenv("BB_CAMERA_PATCH=");camera_patch_install();assert(!memcmp(before,image,size));
-    _putenv("BB_CAMERA_PATCH=0");camera_patch_install();assert(!memcmp(before,image,size));
-    _putenv("BB_CAMERA_PATCH=1");camera_patch_install();
+    _putenv("DC_CAMERA_PATCH=");camera_patch_install();assert(!memcmp(before,image,size));
+    _putenv("DC_CAMERA_PATCH=0");camera_patch_install();assert(!memcmp(before,image,size));
+    _putenv("DC_CAMERA_PATCH=1");camera_patch_install();
     assert(camera_rate_update_original && camera_rate_impulse_original && camera_noise_update_original);
     assert(camera_target_update_original && camera_dynamics_spring_original && camera_reference_force_original);
     assert(replay_feedback_resume && replay_rotation_resume && replay_gforce_original && replay_gforce_velocity_original);

@@ -1,4 +1,4 @@
-// bbport: GPU-side assertion failures stop the port with exit code 23.
+// GPU-side assertion failures stop the port with exit code 23.
 #include <cstdio>
 #include <cstdlib>
 #include <stdexcept>
@@ -16,7 +16,3 @@ void assert_fail_impl() {
     throw std::runtime_error("Unreachable code");
 }
 
-void assert_fail_debug_msg(const char* msg) {
-    LOG_CRITICAL(Debug, "Assertion Failed!\n{}", msg);
-    assert_fail_impl();
-}

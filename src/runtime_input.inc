@@ -1,5 +1,5 @@
 /* Keyboard, mouse and controller bindings read from <user>/input_config/default.ini, in the same format and
- * with the same default bindings as shadPS4:
+ * with the usual default bindings:
  *   <output> = <key>[, <key>, <key>]     keyboard or mouse input (all keys of a line held together)
  *   <output> = <controller input>        controller remap (cross = cross)
  *   analog_deadzone = leftjoystick|rightjoystick|l2|r2, inner, outer
@@ -297,7 +297,7 @@ static bool prompt_key_label(int code, char *out, size_t size) {
 /* The keys bound to a PS4 button, as the text for key caps joined by '+' when the line holds several together ("Shift+Z").
  * A button can have several lines (Circle is Space for the handbrake and Backspace in the menus): the prompts are mostly
  * in the menus, so a line with Enter, Backspace, Escape or Tab comes first, else the first line with a key. Empty when no
- * key is bound to it or the bindings are not read yet. Used by the button prompts (gpu/shim/bbport_prompts.cpp); the
+ * key is bound to it or the bindings are not read yet. Used by the button prompts (gpu/shim/prompts.cpp); the
  * bindings are not changed after they are read. */
 size_t runtime_input_keys_for_button(uint32_t button, char *out, size_t size) {
     if (!size) return 0;

@@ -2,7 +2,7 @@
 #define _CRT_RAND_S
 #include "runtime.h"
 #include "guest_cpu.h"
-#include "gpu/bbgpu.h"
+#include "gpu/dcgpu.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -163,32 +163,32 @@ static ABI __attribute__((noreturn)) void stack_fail(void) {
     fputs("STOP: guest stack protector detected corruption\n", stderr);
     exit(22);
 }
-/* bbport (BB_GUEST_MEMOPS, gpu/shadps4/video_core/page_manager.cpp): ranges on pages that also hold GPU-written
+/* DC_GUEST_MEMOPS, gpu/renderer/video_core/page_manager.cpp: ranges on pages that also hold GPU-written
  * bytes, but none of those bytes, go through the backing view instead of faulting in the CRT's wide moves (which
- * waited for a download). bbgpu_guest_read/write return 0 when not handled: the CRT function runs. Calls under
+ * waited for a download). dcgpu_guest_read/write return 0 when not handled: the CRT function runs. Calls under
  * MEMOPS_MIN bytes use plain moves, which the fault handler emulates already; calls touching no page with GPU
- * data (bbgpu_guest_gpu_pages) take the CRT directly. */
-int bbgpu_guest_read(void *out, uintptr_t addr, uint64_t size);
-int bbgpu_guest_write(uintptr_t addr, const void *data, uint64_t size);
-int bbgpu_guest_gpu_pages(uintptr_t addr, uint64_t size);
+ * data (dcgpu_guest_gpu_pages) take the CRT directly. */
+int dcgpu_guest_read(void *out, uintptr_t addr, uint64_t size);
+int dcgpu_guest_write(uintptr_t addr, const void *data, uint64_t size);
+int dcgpu_guest_gpu_pages(uintptr_t addr, uint64_t size);
 #define MEMOPS_MIN 32
 #define MEMOPS_CHUNK 4096
 static _Thread_local uint8_t memops_a[MEMOPS_CHUNK], memops_b[MEMOPS_CHUNK];
 static void memops_copy(void *dst, const void *src, size_t size) {
     for (size_t done = 0; done < size;) {
         const size_t n = size - done < MEMOPS_CHUNK ? size - done : MEMOPS_CHUNK;
-        if (!bbgpu_guest_read(memops_a, (uintptr_t)src + done, n)) memcpy(memops_a, (const uint8_t *)src + done, n);
-        if (!bbgpu_guest_write((uintptr_t)dst + done, memops_a, n)) memcpy((uint8_t *)dst + done, memops_a, n);
+        if (!dcgpu_guest_read(memops_a, (uintptr_t)src + done, n)) memcpy(memops_a, (const uint8_t *)src + done, n);
+        if (!dcgpu_guest_write((uintptr_t)dst + done, memops_a, n)) memcpy((uint8_t *)dst + done, memops_a, n);
         done += n;
     }
 }
 static ABI void *guest_memset(void *dst, int value, size_t size) {
     atomic_fetch_add_explicit(&memory_calls,1,memory_order_relaxed);
-    if (size >= MEMOPS_MIN && bbgpu_guest_gpu_pages((uintptr_t)dst, size)) {
+    if (size >= MEMOPS_MIN && dcgpu_guest_gpu_pages((uintptr_t)dst, size)) {
         memset(memops_a, value, size < MEMOPS_CHUNK ? size : MEMOPS_CHUNK);
         for (size_t done = 0; done < size;) {
             const size_t n = size - done < MEMOPS_CHUNK ? size - done : MEMOPS_CHUNK;
-            if (!bbgpu_guest_write((uintptr_t)dst + done, memops_a, n)) memset((uint8_t *)dst + done, value, n);
+            if (!dcgpu_guest_write((uintptr_t)dst + done, memops_a, n)) memset((uint8_t *)dst + done, value, n);
             done += n;
         }
         return dst;
@@ -198,7 +198,7 @@ static ABI void *guest_memset(void *dst, int value, size_t size) {
 static ABI void *guest_memcpy(void *dst, const void *src, size_t size) {
     atomic_fetch_add_explicit(&memory_calls,1,memory_order_relaxed);
     if (size >= MEMOPS_MIN &&
-        (bbgpu_guest_gpu_pages((uintptr_t)dst, size) || bbgpu_guest_gpu_pages((uintptr_t)src, size))) {
+        (dcgpu_guest_gpu_pages((uintptr_t)dst, size) || dcgpu_guest_gpu_pages((uintptr_t)src, size))) {
         memops_copy(dst, src, size); /* memcpy ranges do not overlap: chunk by chunk is the same copy */
         return dst;
     }
@@ -209,7 +209,7 @@ static ABI void *guest_memmove(void *dst, const void *src, size_t size) {
     /* Overlapping moves keep the CRT (a forward chunked copy could read bytes it already overwrote). */
     const uintptr_t d = (uintptr_t)dst, s = (uintptr_t)src;
     if (size >= MEMOPS_MIN && (d + size <= s || s + size <= d) &&
-        (bbgpu_guest_gpu_pages(d, size) || bbgpu_guest_gpu_pages(s, size))) {
+        (dcgpu_guest_gpu_pages(d, size) || dcgpu_guest_gpu_pages(s, size))) {
         memops_copy(dst, src, size);
         return dst;
     }
@@ -218,11 +218,11 @@ static ABI void *guest_memmove(void *dst, const void *src, size_t size) {
 static ABI int guest_memcmp(const void *a, const void *b, size_t size) {
     atomic_fetch_add_explicit(&memory_calls,1,memory_order_relaxed);
     if (size >= MEMOPS_MIN &&
-        (bbgpu_guest_gpu_pages((uintptr_t)a, size) || bbgpu_guest_gpu_pages((uintptr_t)b, size))) {
+        (dcgpu_guest_gpu_pages((uintptr_t)a, size) || dcgpu_guest_gpu_pages((uintptr_t)b, size))) {
         for (size_t done = 0; done < size;) {
             const size_t n = size - done < MEMOPS_CHUNK ? size - done : MEMOPS_CHUNK;
-            if (!bbgpu_guest_read(memops_a, (uintptr_t)a + done, n)) memcpy(memops_a, (const uint8_t *)a + done, n);
-            if (!bbgpu_guest_read(memops_b, (uintptr_t)b + done, n)) memcpy(memops_b, (const uint8_t *)b + done, n);
+            if (!dcgpu_guest_read(memops_a, (uintptr_t)a + done, n)) memcpy(memops_a, (const uint8_t *)a + done, n);
+            if (!dcgpu_guest_read(memops_b, (uintptr_t)b + done, n)) memcpy(memops_b, (const uint8_t *)b + done, n);
             const int c = memcmp(memops_a, memops_b, n);
             if (c) return c;
             done += n;
@@ -241,7 +241,7 @@ static ABI void guest_catch_return_from_main(int status) {
 static ABI __attribute__((noreturn)) void guest_libc_exit(int status) {
     printf("Runtime: guest requested exit(%d)\n", status);
     runtime_finalize(NULL);
-    bbgpu_shutdown();
+    dcgpu_shutdown();
     runtime_report();
     exit(status);
 }
@@ -309,7 +309,7 @@ uintptr_t runtime_resolve(const char *name, int is_data) {
     if (file) return file;
     uintptr_t ss = runtime_ss_resolve(name);
     if (ss) return ss;
-    return bbgpu_resolve(name);
+    return dcgpu_resolve(name);
 }
 static const struct { const char *nid, *symbol; } import_names[]={
 #include "import_names.inc"

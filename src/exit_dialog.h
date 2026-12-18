@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-#ifndef BB_EXIT_DIALOG_H
-#define BB_EXIT_DIALOG_H
+#ifndef DC_EXIT_DIALOG_H
+#define DC_EXIT_DIALOG_H
 #include <stdbool.h>
 #include <stdint.h>
 

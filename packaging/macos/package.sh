@@ -11,12 +11,12 @@
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.."
 version=${1:-${PACKAGE_VERSION:-dev}}
-deps=${BB_DEPS_DIR:-$PWD/out/deps-macos}
+deps=${DC_DEPS_DIR:-$PWD/out/deps-macos}
 [ -f "$deps/deps.env" ] || { echo "Run packaging/macos/fetch-deps.sh first." >&2; exit 1; }
 if [ "${SKIP_BUILD:-0}" != 1 ]; then
     bash build-macos.sh
 fi
-for f in out/driveclub-probe out/driveclub-prepare out/driveclub-launcher out/gpu/libbbgpu.dylib \
+for f in out/driveclub-probe out/driveclub-prepare out/driveclub-launcher out/gpu/libdcgpu.dylib \
          out/libMoltenVK.dylib out/MoltenVK_icd.json; do
     [ -f "$f" ] || { echo "Missing $f (bash build-macos.sh)." >&2; exit 1; }
 done
@@ -30,7 +30,7 @@ rm -rf -- "$stage"
 mkdir -p "$app/Contents/MacOS" "$pkg/usr/bin/gpu" "$pkg/usr/Frameworks" "$share/patches" "$share/fonts" "$share/docs"
 
 install -m755 out/driveclub-probe out/driveclub-prepare out/driveclub-launcher "$pkg/usr/bin/"
-install -m755 out/gpu/libbbgpu.dylib "$pkg/usr/bin/gpu/"
+install -m755 out/gpu/libdcgpu.dylib "$pkg/usr/bin/gpu/"
 # The video core points the Vulkan loader at the executable's folder: the ICD and MoltenVK sit beside it.
 install -m755 out/libMoltenVK.dylib "$pkg/usr/bin/"
 install -m644 out/MoltenVK_icd.json "$pkg/usr/bin/"

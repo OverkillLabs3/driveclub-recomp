@@ -44,7 +44,7 @@ struct Candidate {
   VkPhysicalDevice handle{};
   VkPhysicalDeviceProperties props{};
   unsigned long long local_memory = 0;
-  int index = 0;  // position in the driver's list: what BB_GPU_ID counts
+  int index = 0;  // position in the driver's list: what DC_GPU_ID counts
   std::wstring problem;  // "" when the card has everything
   std::wstring name;
 };
@@ -267,8 +267,8 @@ std::wstring CheckGpu() {
   if (text.rfind("bad\n", 0) == 0 && code == 1) return Widen(text.c_str() + 4);
   if (text.rfind("ok\n", 0) == 0) {
     const size_t at = text.find("index=");
-    if (at != std::string::npos && GetEnvironmentVariableW(L"BB_GPU_ID", nullptr, 0) == 0) {
-      SetEnvironmentVariableW(L"BB_GPU_ID", Widen(std::to_string(std::atoi(text.c_str() + at + 6)).c_str()).c_str());
+    if (at != std::string::npos && GetEnvironmentVariableW(L"DC_GPU_ID", nullptr, 0) == 0) {
+      SetEnvironmentVariableW(L"DC_GPU_ID", Widen(std::to_string(std::atoi(text.c_str() + at + 6)).c_str()).c_str());
     }
   }
 
@@ -404,10 +404,6 @@ std::wstring CheckAncientIgpuDriver() {
   return warning;
 }
 
-std::wstring CheckVulkanLayers() {
-  // Placeholder for future Vulkan layer checks
-  return L"";
-}
 
 std::wstring DescribeSystem() {
   unsigned long major = 0, minor = 0, build = 0;

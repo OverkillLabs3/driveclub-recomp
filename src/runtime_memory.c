@@ -3,7 +3,7 @@
  * pool, so any mapping of any physical range aliases the same storage.
  * Windows: a pagefile-backed section plays the memfd's part, and the PS4 user range is
  * reserved as one placeholder that views of the section replace (VirtualAlloc2/MapViewOfFile3,
- * as shadPS4 does); see the "host mappings" section below.
+ * as usual); see the "host mappings" section below.
  * Guest addresses are placed below 1 TiB (PS4 user range): GPU descriptors
  * encode 40-bit addresses, so host-default 0x7f... addresses would not fit. */
 #define _GNU_SOURCE
@@ -23,12 +23,12 @@
 #include <sys/mman.h>
 #include <unistd.h>
 #endif
-/* sceKernelGetDirectMemorySize on retail PS4: 5056 MiB. BB_DMEM_MB raises it (the resolution
+/* sceKernelGetDirectMemorySize on retail PS4: 5056 MiB. DC_DMEM_MB raises it (the resolution
  * patches above 1080p need about 4 GiB more; run.sh sets it). */
 static uint64_t pool_size_bytes(void) {
     static uint64_t size;
     if (!size) {
-        const char *env = getenv("BB_DMEM_MB");
+        const char *env = getenv("DC_DMEM_MB");
         uint64_t mb = env ? strtoull(env, NULL, 10) : 0;
         if (mb < 5056 || mb > 20480) mb = 5056;
         size = mb * 1024 * 1024;
@@ -79,10 +79,10 @@ static volatile uint32_t rw_state;
 static pthread_mutex_t rw_mutex=PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t rw_readers_done=PTHREAD_COND_INITIALIZER, rw_writer_done=PTHREAD_COND_INITIALIZER;
 static pthread_rwlock_t legacy_lock=PTHREAD_RWLOCK_INITIALIZER;
-/* BB_MEM_LOCK=pthread: the old pthread rwlock (an A/B and a way back for a support case). */
+/* DC_MEM_LOCK=pthread: the old pthread rwlock (an A/B and a way back for a support case). */
 static int legacy_mode=-1;
 static int use_legacy(void) {
-    if (legacy_mode<0) { const char *e=getenv("BB_MEM_LOCK"); legacy_mode=(e && e[0]=='p') ? 1 : 0; printf("Runtime: memory table lock: %s\n", legacy_mode ? "pthread rwlock (BB_MEM_LOCK)" : "reader-preferring atomic lock"); }
+    if (legacy_mode<0) { const char *e=getenv("DC_MEM_LOCK"); legacy_mode=(e && e[0]=='p') ? 1 : 0; printf("Runtime: memory table lock: %s\n", legacy_mode ? "pthread rwlock (DC_MEM_LOCK)" : "reader-preferring atomic lock"); }
     return legacy_mode;
 }
 static __thread unsigned exclusive_depth;
@@ -144,7 +144,7 @@ static int pool_fd=-1;
 static unsigned char *backing_base; /* second view of the pool: host writes bypass guest/GPU page protection */
 #define FLEX_SPAN (UINT64_C(1024) * 1024 * 1024)
 static uint64_t flex_bitmap[FLEX_SPAN/PAGE/64];
-/* GPU hooks (bbgpu): notified outside the lock, in order, after each operation. */
+/* GPU hooks (dcgpu): notified outside the lock, in order, after each operation. */
 typedef void (*GpuRange)(uintptr_t address, uint64_t size);
 static GpuRange hook_map, hook_unmap, hook_invalidate;
 enum { HOOK_MAP, HOOK_UNMAP, HOOK_INVALIDATE };
@@ -306,7 +306,7 @@ static int pool(void) {
     runtime_memory_reserve();
     uint64_t bytes=POOL_SIZE+FLEX_SPAN;
     section=CreateFileMapping2(INVALID_HANDLE_VALUE,NULL,FILE_MAP_ALL_ACCESS,PAGE_EXECUTE_READWRITE,SEC_COMMIT,bytes,NULL,NULL,0);
-    /* bbport: refused for lack of commit (error 1450/1455): Windows does not grow a system-managed page file for one
+    /* refused for lack of commit (error 1450/1455): Windows does not grow a system-managed page file for one
      * request this large, but does while the charge rises in steps. Commit (never touch) 256 MB blocks until as much
      * as the section plus 1 GB is held or a step fails, release them, retry; up to 15 s in all. */
     for (int attempt=0; !section && attempt<30; ++attempt) {
@@ -337,7 +337,7 @@ static int pool(void) {
 /* Direct memory occupies [0,POOL_SIZE) of the memfd, flexible memory [POOL_SIZE,+FLEX_SPAN). */
 static int pool(void) {
     if (pool_fd>=0) return 0;
-    pool_fd=memfd_create("bb-guest-memory", MFD_CLOEXEC);
+    pool_fd=memfd_create("dc-guest-memory", MFD_CLOEXEC);
     if (pool_fd<0 || ftruncate(pool_fd,(off_t)(POOL_SIZE+FLEX_SPAN))) return -1;
     void *view=mmap(NULL,POOL_SIZE+FLEX_SPAN,PROT_READ|PROT_WRITE,MAP_SHARED|MAP_NORESERVE,pool_fd,0);
     if (view==MAP_FAILED) return -1;
@@ -354,7 +354,7 @@ static int host_map(uintptr_t address, uint64_t size, int prot, int reserved, ui
 }
 #ifdef __APPLE__
 /* An unmapped hole in the guest range would be filled by the host's next mapping. */
-static int host_unmap(uintptr_t address, uint64_t size) { return bb_mac_unreserve_release((void *)address,size); }
+static int host_unmap(uintptr_t address, uint64_t size) { return dc_mac_unreserve_release((void *)address,size); }
 #else
 static int host_unmap(uintptr_t address, uint64_t size) { return munmap((void *)address,size); }
 #endif
@@ -454,8 +454,8 @@ static uintptr_t find_free(uintptr_t hint, uint64_t size, uint64_t alignment) {
     uintptr_t at=align_up(hint<USER_MIN ? USER_MIN : hint, alignment);
     for (size_t i=vma_index(at); at+size<=USER_MAX; ++i) {
 #ifdef __APPLE__
-        if (at<BB_MAC_APP_AREA_END && at+size>BB_MAC_APP_AREA) {
-            at=align_up(BB_MAC_APP_AREA_END,alignment);
+        if (at<DC_MAC_APP_AREA_END && at+size>DC_MAC_APP_AREA) {
+            at=align_up(DC_MAC_APP_AREA_END,alignment);
             i=vma_index(at)-1;
             continue;
         }
@@ -583,7 +583,7 @@ static int32_t unmap_locked(uintptr_t start, uint64_t size) {
     return 0;
 }
 static ABI int32_t direct_unmap(void *address, uint64_t size) {
-    /* The GPU forgets the range before it disappears (as shadPS4's early GPU unmap). */
+    /* The GPU forgets the range before it disappears (as the original early GPU unmap). */
     if (hook_unmap && !((uintptr_t)address%PAGE) && size) hook_unmap((uintptr_t)address,align_up(size,PAGE));
     write_lock();
     size_t before=pending_count;
@@ -685,7 +685,7 @@ static int32_t protect_locked(uintptr_t start, uint64_t size, int prot, int type
     start&=~(uintptr_t)(PAGE-1);
     if ((prot & ~0x37) || !covered(start,end,0)) return INVALID;
     static int noop=-1;
-    if (noop<0) { const char *e=getenv("BB_PROTECT_NOOP"); noop=(e && e[0]=='0') ? 0 : 1; printf("Runtime: protect without a change is %s\n", noop ? "skipped" : "applied (BB_PROTECT_NOOP=0)"); }
+    if (noop<0) { const char *e=getenv("DC_PROTECT_NOOP"); noop=(e && e[0]=='0') ? 0 : 1; printf("Runtime: protect without a change is %s\n", noop ? "skipped" : "applied (DC_PROTECT_NOOP=0)"); }
     if (noop && unchanged(start,end,prot,type)) return 0;
     if (host_protect(start,end-start,host_prot(prot))) return INVALID;
     int error; size_t i=carve(start,end,&error);
@@ -820,9 +820,9 @@ void *runtime_low_map(size_t size, int prot) {
     return p==MAP_FAILED ? NULL : p;
 #endif
 }
-/* ---- GPU library interface (gpu/shim/bbgpu.cpp) ---- */
+/* ---- GPU library interface (gpu/shim/dcgpu.cpp) ---- */
 /* Optimizations switched off at run time (diagnostics): the number in the file named by
- * BB_TOGGLE_FILE, re-read every 250 ms. Bits: 1 region cache, 2 fetch shader cache,
+ * DC_TOGGLE_FILE, re-read every 250 ms. Bits: 1 region cache, 2 fetch shader cache,
  * 4 page tracking early exit, 8 pending-op poll limit, 16 threaded Vulkan recording,
  * 32 texture descriptor cache, 64 lock-free upload check, 128 image lookup cache,
  * 256 buffer uploads on the recording thread, 512 barrier tracker insert memo,
@@ -830,13 +830,13 @@ void *runtime_low_map(size_t size, int prot) {
  * 4096 resource sharps read by the draw-preparation workers,
  * 8192 prepared draws from the draw-preparation workers,
  * 16384 small read-only buffer copies on the recording thread,
- * 32768 hot pages (opt-in with BB_HOT_PAGES=1),
- * 65536 unprotect the 256 KiB window around a guest write fault (BB_FAULT_WINDOW KiB),
- * 131072 large guest memory copies split across copy threads (BB_COPY_THREADS),
- * 262144 with BB_ASYNC_FENCES=1: wait for guest copies at fences again,
+ * 32768 hot pages (opt-in with DC_HOT_PAGES=1),
+ * 65536 unprotect the 256 KiB window around a guest write fault (DC_FAULT_WINDOW KiB),
+ * 131072 large guest memory copies split across copy threads (DC_COPY_THREADS),
+ * 262144 with DC_ASYNC_FENCES=1: wait for guest copies at fences again,
  * 524288 small guest copies batched for the copy threads instead of the recording thread,
  * 1073741824 the lock-free UpdateImage path for clean, tracked images. */
-/* Bits 32 and up: the draw pipeline and related GPU thread work (gpu/shim/bbport_toggles.h). */
+/* Bits 32 and up: the draw pipeline and related GPU thread work (gpu/shim/toggles.h). */
 /* DriveClub: draw-preparation workers (4096 | 8192) read vertex/texture descriptors before the game finished
  * updating them, which showed up as vertex explosions, green textures and flicker. Off by default.
  * 524288 (small copies batched for the copy threads) and 1<<41 (fences deferred to the Vulkan recording thread) are
@@ -852,7 +852,7 @@ static void *toggle_watcher(void *path) {
         unsigned long long value=last;
         int parsed=0;
         if (f) { parsed=fscanf(f,"%llu",&value)==1; fclose(f); }
-        /* bbport: a missing, empty (being rewritten) or garbled file keeps the last mask; it no longer turns
+        /* a missing, empty (being rewritten) or garbled file keeps the last mask; it no longer turns
          * every optimization on. The first read without a file keeps the built-in default. */
         if (!parsed) value=last==ULLONG_MAX ? runtime_disabled_optimizations : last;
         if (value!=last) {
@@ -869,7 +869,7 @@ static void *toggle_watcher(void *path) {
     return NULL;
 }
 void runtime_memory_set_gpu_hooks(GpuRange map, GpuRange unmap, GpuRange invalidate) {
-    const char *toggles=getenv("BB_TOGGLE_FILE");
+    const char *toggles=getenv("DC_TOGGLE_FILE");
     static pthread_t watcher;
     if (toggles && !watcher) pthread_create(&watcher,NULL,toggle_watcher,(void *)toggles);
     write_lock();

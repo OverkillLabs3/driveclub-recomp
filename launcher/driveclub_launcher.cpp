@@ -181,8 +181,8 @@ bool OnPage(const Card& card) { return card.tab == g_tab && (card.sub < 0 || car
 std::wstring g_status;
 std::wstring g_settings_error;
 std::wstring g_gpu_problem;  // from CheckGpu() at start; Play stays off while it is set, unless the check is skipped
-int g_lock_horizon = 0;    // the horizon stays level: 0 off, 1 cockpit, 2 all views (BB_LOCK_HORIZON); launcher.ini lock_horizon=
-int g_camera_shake = -1;   // the Camera shake slider (BB_CAMERA_SHAKE, percent); launcher.ini camera_shake=
+int g_lock_horizon = 0;    // the horizon stays level: 0 off, 1 cockpit, 2 all views (DC_LOCK_HORIZON); launcher.ini lock_horizon=
+int g_camera_shake = -1;   // the Camera shake slider (DC_CAMERA_SHAKE, percent); launcher.ini camera_shake=
 int camera_shake_saved = -1;
 bool g_skip_gpu_check = false;  // "Skip the graphics card check" in the launcher (skip_gpu_check= in launcher.ini)
 bool g_allow_overlays = false;  // "Let overlay programs into the game" (overlays= in launcher.ini)
@@ -369,7 +369,7 @@ int DisplayHz() {
   mode.dmSize = sizeof mode;
   return EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &mode) && mode.dmDisplayFrequency >= 50 ? int(mode.dmDisplayFrequency) : 0;
 }
-// HDR output (BB_HDR): on/off, and the brightness of white and of the highlights in nits (hdr=, hdr_paper=,
+// HDR output (DC_HDR): on/off, and the brightness of white and of the highlights in nits (hdr=, hdr_paper=,
 // hdr_peak= in launcher.ini; -1: not saved yet).
 int g_hdr = -1, g_hdr_paper = -1, g_hdr_peak = -1;
 int g_picture[3] = {-1, -1, -1};  // brightness, contrast, gamma (picture.ini; F4 in the game)
@@ -397,13 +397,13 @@ int g_profile_row = -1, g_save_backup_row = -1, g_save_restore_row = -1;  // "Sa
 int profile_saved = 0;  // "Save profile" choice, from "profile=" in launcher.ini
 int online_saved = 0;             // "Online play" choice, from "online=" in launcher.ini
 int g_nr_sub[5] = {-1, -1, -1, -1, -1}, nr_saved[5] = {0, 0, 0, 100, 100};  // neural model, style, stage, strength %, input size %; launcher.ini neural_model= neural_style= neural_stage= neural_strength= neural_scale=
-int g_neural = -1, neural_saved = 0;  // "Neural rendering" toggle (BB_NEURAL), shown when nvngx_dlssnr.dll is in the runtime folder; launcher.ini neural=
-int g_fsrver = -1, fsrver_saved = 0;  // "FSR version" row (BB_UPSCALER fsr3 / fsr4); launcher.ini fsrver=
-int g_fgpace = -1, fgpace_saved = 0;  // "Frame generation pacing" row (BB_FG_PACING=gpu); launcher.ini fgpace=
-int g_reflex = -1, reflex_saved = 0;  // "NVIDIA Reflex" row (BB_REFLEX); launcher.ini reflex=
-int g_raindrop_res = -1, raindrop_res_saved = 1;                // "Droplet resolution" (BB_RAINDROP_RES: 1 / 2); launcher.ini raindrop_res=
-int g_raindrop_normal_fmt = -1, raindrop_normal_fmt_saved = 0;  // "Droplet normal precision" (BB_RAINDROP_HQ_FMT: 0 / 1 / 2); launcher.ini raindrop_normal_fmt=
-int g_sample_locations = -1, sample_locations_saved = 1;        // "Exact 2x2 rain sampling" (BB_SAMPLE_LOCATIONS: 0 / 1); launcher.ini sample_locations=
+int g_neural = -1, neural_saved = 0;  // "Neural rendering" toggle (DC_NEURAL), shown when nvngx_dlssnr.dll is in the runtime folder; launcher.ini neural=
+int g_fsrver = -1, fsrver_saved = 0;  // "FSR version" row (DC_UPSCALER fsr3 / fsr4); launcher.ini fsrver=
+int g_fgpace = -1, fgpace_saved = 0;  // "Frame generation pacing" row (DC_FG_PACING=gpu); launcher.ini fgpace=
+int g_reflex = -1, reflex_saved = 0;  // "NVIDIA Reflex" row (DC_REFLEX); launcher.ini reflex=
+int g_raindrop_res = -1, raindrop_res_saved = 1;                // "Droplet resolution" (DC_RAINDROP_RES: 1 / 2); launcher.ini raindrop_res=
+int g_raindrop_normal_fmt = -1, raindrop_normal_fmt_saved = 0;  // "Droplet normal precision" (DC_RAINDROP_HQ_FMT: 0 / 1 / 2); launcher.ini raindrop_normal_fmt=
+int g_sample_locations = -1, sample_locations_saved = 1;        // "Exact 2x2 rain sampling" (DC_SAMPLE_LOCATIONS: 0 / 1); launcher.ini sample_locations=
 int g_inres = -1, g_wide = -1, g_aspect = -1, g_outres = -1, g_preset = -1, g_mirror = -1, g_aniso = -1, g_fps = -1, g_fgen = -1, g_aa = -1, g_up = -1, g_lang = -1;
 
 // Graphics detail rows (graphics.cpp): the control of each, and its choice from launcher.ini (-1 = not saved yet).
@@ -438,7 +438,7 @@ const char* const kGfxKey[kGfxRows] = {"gfx_car=", "gfx_opponents=", "gfx_scener
 int unlocked_saved = 0;  // "Unlocked" frame rate choice, from launcher.ini: 1 VRR, 2 no V-Sync  // indices of the render resolution and widescreen choices
 
 // ------------------------------------------------------------------------------------------
-// benchmark: the game's AI drives one event and the runtime measures the frame times (BB_BENCHMARK, see
+// benchmark: the game's AI drives one event and the runtime measures the frame times (DC_BENCHMARK, see
 // src/runtime_benchmark.c). The ids are the game's own: "Track Name" in newdata/tracks.csv and "Vehicle Name" in
 // newdata/vehicles.csv, all from the base game (no add-on content needed). The ones marked "not run" are taken
 // from the game data; the others were run to a result. Circuits only: a point-to-point route can end before the
@@ -508,14 +508,14 @@ int g_bench_track = 0, g_bench_car = kBenchDefaultCar;
 int g_btrack = -1, g_bcar = -1, g_bmode = -1, g_btod = -1, g_bweather = -1, g_brain = -1, g_blen = -1, g_brun = -1, g_bhistory = -1;
 bool IsBenchRow(const Ctl& c) { return c.patches[0].rfind("@bench", 0) == 0; }
 // Driving: the game's own gearbox, brake assist, hardcore handling and wheel assist options, set by the launcher
-// (choice 0: the game's own; the runtime sets the others with the game's setters: BB_GEARBOX, BB_BRAKE_ASSIST,
-// BB_HARDCORE, BB_WHEEL_ASSIST, see src/runtime_pad.c). Kept in launcher.ini as driving_<name>=<choice>.
+// (choice 0: the game's own; the runtime sets the others with the game's setters: DC_GEARBOX, DC_BRAKE_ASSIST,
+// DC_HARDCORE, DC_WHEEL_ASSIST, see src/runtime_pad.c). Kept in launcher.ini as driving_<name>=<choice>.
 struct DriveRow { const char* key; const wchar_t* env; const wchar_t* const* values; int row; };
 const wchar_t* const kGearboxEnv[] = {nullptr, L"automatic", L"manual"};
 const wchar_t* const kBrakeEnv[] = {nullptr, L"off", L"low", L"medium", L"high"};
 const wchar_t* const kOnOffEnv[] = {nullptr, L"off", L"on"};
-DriveRow g_drive[4] = {{"driving_gearbox=", L"BB_GEARBOX", kGearboxEnv, -1}, {"driving_brake_assist=", L"BB_BRAKE_ASSIST", kBrakeEnv, -1},
-                       {"driving_hardcore=", L"BB_HARDCORE", kOnOffEnv, -1}, {"driving_wheel_assist=", L"BB_WHEEL_ASSIST", kOnOffEnv, -1}};
+DriveRow g_drive[4] = {{"driving_gearbox=", L"DC_GEARBOX", kGearboxEnv, -1}, {"driving_brake_assist=", L"DC_BRAKE_ASSIST", kBrakeEnv, -1},
+                       {"driving_hardcore=", L"DC_HARDCORE", kOnOffEnv, -1}, {"driving_wheel_assist=", L"DC_WHEEL_ASSIST", kOnOffEnv, -1}};
 bool IsDriveRow(const Ctl& c) { return c.patches[0].rfind("@drive", 0) == 0; }
 // Field of view, percent of the game's own: data\user\camera.ini fov=, read by the game at start; F5 and F6 change
 // it while playing and save it there (src/runtime_pad.c).
@@ -538,7 +538,7 @@ void ApplyDrivePreset(int p) {
 }
 std::wstring CameraIniPath() { return g_data + L"\\user\\camera.ini"; }
 // HDR brightness: Page Up / Page Down change it while playing and save it in data\user\hdr.ini paper= (gpu/shim/
-// bbport_settings.cpp); it wins over launcher.ini's, being newer.
+// settings.cpp); it wins over launcher.ini's, being newer.
 std::wstring HdrIniPath() { return g_data + L"\\user\\hdr.ini"; }
 std::wstring PictureIniPath() { return g_data + L"\\user\\picture.ini"; }
 
@@ -554,20 +554,20 @@ std::wstring g_bench_ran_short;               // one line: what the game actuall
 std::vector<std::wstring> g_bench_ran_lines;  // every setting the game reported (result.txt line "ran ...")
 
 // The game options the launcher sets for every start that were already set when it started: the player's own
-// overrides (BB_FPS_LIMIT=40, ...). Only these are left alone; the launcher's own values are replaced each time.
+// overrides (DC_FPS_LIMIT=40, ...). Only these are left alone; the launcher's own values are replaced each time.
 std::vector<std::wstring> g_user_env;
 void SnapshotUserEnv() {
-  for (const wchar_t* name : {L"BB_FPS_LIMIT", L"BB_PRESENT_MODE", L"BB_LANGUAGE", L"BB_AA_SCALE", L"BB_AA", L"BB_FRAME_GEN", L"BB_FRAME_GEN_MULTIPLIER", L"BB_FRAME_GEN_AUTO", L"BB_MFG_UNLOCKER",
-                             L"BB_TEXTURE_REPETITION", L"BB_GEARBOX", L"BB_BRAKE_ASSIST", L"BB_HARDCORE", L"BB_WHEEL_ASSIST",
-                             L"BB_RAINDROP_RES", L"BB_RAINDROP_HQ_FMT", L"BB_SAMPLE_LOCATIONS"}) {
+  for (const wchar_t* name : {L"DC_FPS_LIMIT", L"DC_PRESENT_MODE", L"DC_LANGUAGE", L"DC_AA_SCALE", L"DC_AA", L"DC_FRAME_GEN", L"DC_FRAME_GEN_MULTIPLIER", L"DC_FRAME_GEN_AUTO", L"DC_MFG_UNLOCKER",
+                             L"DC_TEXTURE_REPETITION", L"DC_GEARBOX", L"DC_BRAKE_ASSIST", L"DC_HARDCORE", L"DC_WHEEL_ASSIST",
+                             L"DC_RAINDROP_RES", L"DC_RAINDROP_HQ_FMT", L"DC_SAMPLE_LOCATIONS"}) {
 
     if (GetEnvironmentVariableW(name, nullptr, 0) != 0) g_user_env.push_back(name);
   }
 }
 bool UserEnv(const wchar_t* name) { return std::find(g_user_env.begin(), g_user_env.end(), name) != g_user_env.end(); }
 void SetTextureRepetitionEnvironment() {
-  if (!UserEnv(L"BB_TEXTURE_REPETITION"))
-    SetEnvironmentVariableW(L"BB_TEXTURE_REPETITION", g_c[g_texture_repetition].sel ? L"1" : L"0");
+  if (!UserEnv(L"DC_TEXTURE_REPETITION"))
+    SetEnvironmentVariableW(L"DC_TEXTURE_REPETITION", g_c[g_texture_repetition].sel ? L"1" : L"0");
 }
 
 
@@ -1452,7 +1452,7 @@ void BuildModel() {
   g_neural = toggle(L"Neural rendering (experimental)",
                     L"NVIDIA's neural rendering model touches up the picture after upscaling (style, tone and detail). Only for GeForce RTX cards, and it needs NVIDIA's own nvngx_dlssnr.dll in the game's runtime folder, which is not included and which you must be licensed to use. This row appears only when that file is there. It costs frame rate.",
                     "@neural", false);
-  // The neural rendering model and its first pass; the other settings keep the game's defaults (bbport.ini nr_* keys).
+  // The neural rendering model and its first pass; the other settings keep the game's defaults (driveclub.ini nr_* keys).
   g_nr_sub[0] = seg(L"Neural model",
                     L"Which of NVIDIA's neural rendering models runs. Automatic uses the one in your nvngx_dlssnr.dll. Original is the full model. Optimized is smaller and faster, and needs a dlssnr runtime version 310.9.16 or newer (older ones use Original).",
                     {L"Automatic", L"Original", L"Optimized"}, {"@nrmodel", "", ""}, 0);
@@ -3202,7 +3202,7 @@ std::wstring PatchXmlPath() {
 
 std::wstring GameExe() {
   wchar_t diagnostic[64] = {};
-  const DWORD length = GetEnvironmentVariableW(L"BB_DIAGNOSTIC_RUNTIME", diagnostic, 64);
+  const DWORD length = GetEnvironmentVariableW(L"DC_DIAGNOSTIC_RUNTIME", diagnostic, 64);
   if (length > 0 && length < 64 &&
       std::wstring(diagnostic) == L"DriveClubGame.diagnostics.exe")
     return g_runtime + L"\\DriveClubGame.diagnostics.exe";
@@ -3406,7 +3406,7 @@ std::wstring PrepareOnline(const std::wstring& user) {
   const std::wstring written = user + L"\\online_files.txt";
   const std::wstring mods = g_home + L"\\mods";
   const int mode = g_online_row >= 0 ? g_c[g_online_row].sel : 0;
-  for (const wchar_t* v : {L"BB_ONLINE", L"BB_NP_LOCAL", L"BB_COOP_SERVER", L"BB_COOP_RELAY"}) SetEnvironmentVariableW(v, nullptr);
+  for (const wchar_t* v : {L"DC_ONLINE", L"DC_NP_LOCAL", L"DC_COOP_SERVER", L"DC_COOP_RELAY"}) SetEnvironmentVariableW(v, nullptr);
   for (const auto& line : ReadLines(written)) DeleteFileW(Widen(line).c_str());
   DeleteFileW(written.c_str());
   if (mode == 0) return L"";
@@ -3463,10 +3463,10 @@ std::wstring PrepareOnline(const std::wstring& user) {
     if (!Exists(f) && !write(f, "<< Config >>\r\n")) return L"Could not write the online settings in " + mods;
   }
   SaveTextAtomically(written, list);
-  SetEnvironmentVariableW(L"BB_ONLINE", L"1");
-  SetEnvironmentVariableW(L"BB_NP_LOCAL", g_name.c_str());
-  SetEnvironmentVariableW(L"BB_COOP_SERVER", server.c_str());
-  if (mode == 3) SetEnvironmentVariableW(L"BB_COOP_RELAY", L"1");   // the public server relays the race traffic
+  SetEnvironmentVariableW(L"DC_ONLINE", L"1");
+  SetEnvironmentVariableW(L"DC_NP_LOCAL", g_name.c_str());
+  SetEnvironmentVariableW(L"DC_COOP_SERVER", server.c_str());
+  if (mode == 3) SetEnvironmentVariableW(L"DC_COOP_RELAY", L"1");   // the public server relays the race traffic
   return L"";
 }
 
@@ -3649,15 +3649,15 @@ std::wstring Preflight() {
 
 std::wstring g_game_log;  // the log file of the game started last
 
-// BB_LOCK_HORIZON and BB_CAMERA_SHAKE, set on every start.
+// DC_LOCK_HORIZON and DC_CAMERA_SHAKE, set on every start.
 void SetLockHorizonEnvironment() {
   int level = 0, shake = 100;
   for (const Ctl& c : g_c) {
     if (c.patches[0] == "@lock_horizon") level = c.sel;
     if (c.patches[0] == "@camera_shake") shake = c.sel;
   }
-  SetEnvironmentVariableW(L"BB_LOCK_HORIZON", std::to_wstring(level).c_str());
-  SetEnvironmentVariableW(L"BB_CAMERA_SHAKE", std::to_wstring(shake).c_str());
+  SetEnvironmentVariableW(L"DC_LOCK_HORIZON", std::to_wstring(level).c_str());
+  SetEnvironmentVariableW(L"DC_CAMERA_SHAKE", std::to_wstring(shake).c_str());
 }
 
 // Starts the game. With `process` the caller gets the game's process handle (and closes it).
@@ -3674,7 +3674,7 @@ std::wstring StartGame(HANDLE* process = nullptr) {
   MakeDirs(user);
   const std::wstring track_names = user + L"\\scene_tracks.tsv";
   const bool have_track_names = SceneTrackNames::Write(g_folder[0].path, g_folder[1].path, track_names);
-  SetEnvironmentVariableW(L"BB_SCENE_TRACK_NAMES", have_track_names ? track_names.c_str() : nullptr);
+  SetEnvironmentVariableW(L"DC_SCENE_TRACK_NAMES", have_track_names ? track_names.c_str() : nullptr);
   // Add-on content: changed copies of three data lists, built from the player's own archive. Files in the mods
   // folder come first, so a player's own versions win.
   std::wstring unlock_arg;
@@ -3751,19 +3751,19 @@ std::wstring StartGame(HANDLE* process = nullptr) {
                      L"\\content.bin\" --patches \"" + prep + L"\\patches.bin\" --app0 \"" + g_folder[0].path +
                      L"\" --app0-base \"" + g_folder[1].path + L"\" --user \"" + user + L"\" --mods \"" + g_home + L"\\mods\"" +
                      unlock_arg + graphics_arg + L" --stub-unresolved";
-  SetEnvironmentVariableW(L"BB_BUTTON_PROMPTS", g_prompts >= 0 && g_c[g_prompts].sel == 1 ? L"playstation" : g_prompts >= 0 && g_c[g_prompts].sel == 2 ? L"xbox" : L"auto");
-  SetEnvironmentVariableW(L"BB_XBOX_BUTTONS", g_xbox_buttons >= 0 && g_c[g_xbox_buttons].sel == 1 ? L"360" : L"one");
-  SetEnvironmentVariableW(L"BB_PLAYSTATION_BUTTONS", g_ps_buttons >= 0 && g_c[g_ps_buttons].sel == 1 ? L"ps5" : L"ps4");
-  SetEnvironmentVariableW(L"BB_ENV_TIMELAPSE",g_c[g_timelapse_row].sel?L"1":L"0");
+  SetEnvironmentVariableW(L"DC_BUTTON_PROMPTS", g_prompts >= 0 && g_c[g_prompts].sel == 1 ? L"playstation" : g_prompts >= 0 && g_c[g_prompts].sel == 2 ? L"xbox" : L"auto");
+  SetEnvironmentVariableW(L"DC_XBOX_BUTTONS", g_xbox_buttons >= 0 && g_c[g_xbox_buttons].sel == 1 ? L"360" : L"one");
+  SetEnvironmentVariableW(L"DC_PLAYSTATION_BUTTONS", g_ps_buttons >= 0 && g_c[g_ps_buttons].sel == 1 ? L"ps5" : L"ps4");
+  SetEnvironmentVariableW(L"DC_ENV_TIMELAPSE",g_c[g_timelapse_row].sel?L"1":L"0");
   const std::wstring timelapse_rate = std::to_wstring(g_c[g_timelapse_rate_row].sel);
-  SetEnvironmentVariableW(L"BB_ENV_TIMELAPSE_RATE",timelapse_rate.c_str());
-  SetEnvironmentVariableW(L"BB_CAMERA_PATCH",g_c[g_camera_patch_row].sel ? L"1" : L"0");
+  SetEnvironmentVariableW(L"DC_ENV_TIMELAPSE_RATE",timelapse_rate.c_str());
+  SetEnvironmentVariableW(L"DC_CAMERA_PATCH",g_c[g_camera_patch_row].sel ? L"1" : L"0");
   SetLockHorizonEnvironment();
-  SetEnvironmentVariableW(L"BB_MOTION_BLUR_REFERENCE", MotionBlurReference());
+  SetEnvironmentVariableW(L"DC_MOTION_BLUR_REFERENCE", MotionBlurReference());
   SetTextureRepetitionEnvironment();
-  SetEnvironmentVariableW(L"BB_GPU_USER_DIR", user.c_str());
-  SetEnvironmentVariableW(L"BB_PREFLIGHT_NOTE", g_preflight_note.empty() ? nullptr : std::wstring(g_preflight_note.begin(), g_preflight_note.end()).c_str());
-  SetEnvironmentVariableW(L"BB_CRASH_DIR", (g_home + L"\\logs").c_str());
+  SetEnvironmentVariableW(L"DC_GPU_USER_DIR", user.c_str());
+  SetEnvironmentVariableW(L"DC_PREFLIGHT_NOTE", g_preflight_note.empty() ? nullptr : std::wstring(g_preflight_note.begin(), g_preflight_note.end()).c_str());
+  SetEnvironmentVariableW(L"DC_CRASH_DIR", (g_home + L"\\logs").c_str());
   // Programs that add themselves to the Vulkan loader (Steam, Epic, Discord, OBS, tuning tools) sit under a
   // part of the crashes players report, and the switchable-graphics layer of AMD laptops gives a black window
   // on some of them. "~implicit~" drops every layer that installs itself; the launcher row that names the
@@ -3787,89 +3787,89 @@ std::wstring StartGame(HANDLE* process = nullptr) {
     // fixed refresh displays; past about 120 FPS the game's timing breaks (the Frame rate hint says so).
     const bool unlocked = g_fps >= 0 && g_c[g_fps].sel == 3, free = g_fps >= 0 && g_c[g_fps].sel == 4;
     const std::wstring cap = free ? L"1000" : g_fps_cap >= 0 ? std::to_wstring(g_c[g_fps_cap].sel) : DisplayHz() ? std::to_wstring(DisplayHz() - 3) : L"1000";
-    if (!UserEnv(L"BB_FPS_LIMIT")) SetEnvironmentVariableW(L"BB_FPS_LIMIT", unlocked || free ? cap.c_str() : delta ? L"60" : nullptr);
-    if (!UserEnv(L"BB_PRESENT_MODE")) SetEnvironmentVariableW(L"BB_PRESENT_MODE", unlocked ? L"Fifo" : free ? L"Immediate" : nullptr);
+    if (!UserEnv(L"DC_FPS_LIMIT")) SetEnvironmentVariableW(L"DC_FPS_LIMIT", unlocked || free ? cap.c_str() : delta ? L"60" : nullptr);
+    if (!UserEnv(L"DC_PRESENT_MODE")) SetEnvironmentVariableW(L"DC_PRESENT_MODE", unlocked ? L"Fifo" : free ? L"Immediate" : nullptr);
   }
   // A value set before the launcher started is the player's override and is kept. Checking the environment
   // itself is not enough: the launcher sets these for every start, so a second start (Play, or Run benchmark
   // again) would keep the first start's values and ignore every choice changed since.
-  if (g_lang >= 0 && !UserEnv(L"BB_LANGUAGE")) {
-    SetEnvironmentVariableW(L"BB_LANGUAGE", std::to_wstring(g_lang_id).c_str());
+  if (g_lang >= 0 && !UserEnv(L"DC_LANGUAGE")) {
+    SetEnvironmentVariableW(L"DC_LANGUAGE", std::to_wstring(g_lang_id).c_str());
   }
-  if (g_up >= 0 && !UserEnv(L"BB_AA_SCALE")) {
+  if (g_up >= 0 && !UserEnv(L"DC_AA_SCALE")) {
     const int u = UpscaleActive() ? g_c[g_up].sel : 0;
-    SetEnvironmentVariableW(L"BB_AA_SCALE", u == 0 ? L"native" : u == 1 ? L"quality" : u == 2 ? L"balanced"
+    SetEnvironmentVariableW(L"DC_AA_SCALE", u == 0 ? L"native" : u == 1 ? L"quality" : u == 2 ? L"balanced"
                                             : u == 3 ? L"performance" : L"ultra_performance");
   }
-  if (g_hdr >= 0 && !UserEnv(L"BB_HDR")) {
+  if (g_hdr >= 0 && !UserEnv(L"DC_HDR")) {
     const bool hdr = g_c[g_hdr].sel != 0;
-    SetEnvironmentVariableW(L"BB_HDR", hdr ? L"1" : nullptr);
+    SetEnvironmentVariableW(L"DC_HDR", hdr ? L"1" : nullptr);
     // The brightness is in hdr.ini (SaveSettings, or the game's Page Up / Page Down).
-    SetEnvironmentVariableW(L"BB_HDR_PAPER", nullptr);
-    SetEnvironmentVariableW(L"BB_HDR_PEAK", hdr ? std::to_wstring(g_c[g_hdr_peak].sel).c_str() : nullptr);
+    SetEnvironmentVariableW(L"DC_HDR_PAPER", nullptr);
+    SetEnvironmentVariableW(L"DC_HDR_PEAK", hdr ? std::to_wstring(g_c[g_hdr_peak].sel).c_str() : nullptr);
   }
-  if (g_sharp >= 0 && !UserEnv(L"BB_FSR_SHARPNESS")) {  // FSR's RCAS, and the one after DLSS
+  if (g_sharp >= 0 && !UserEnv(L"DC_FSR_SHARPNESS")) {  // FSR's RCAS, and the one after DLSS
     wchar_t v[16];
     swprintf(v, 16, L"%.2f", g_c[g_sharp].sel / 100.0);
-    SetEnvironmentVariableW(L"BB_FSR_SHARPNESS", v);
+    SetEnvironmentVariableW(L"DC_FSR_SHARPNESS", v);
   }
-  if (g_neural >= 0 && !UserEnv(L"BB_NEURAL")) {
+  if (g_neural >= 0 && !UserEnv(L"DC_NEURAL")) {
     const bool on = g_c[g_neural].sel == 1 && Exists(g_runtime + L"\\nvngx_dlssnr.dll");
-    SetEnvironmentVariableW(L"BB_NEURAL", on ? L"1" : L"0");
-    if (on && g_nr_sub[0] >= 0 && !UserEnv(L"BB_NR_CONFIG")) {
+    SetEnvironmentVariableW(L"DC_NEURAL", on ? L"1" : L"0");
+    if (on && g_nr_sub[0] >= 0 && !UserEnv(L"DC_NR_CONFIG")) {
       static const wchar_t* const stage[3] = {L"pre", L"post", L"present"};
       wchar_t config[256];
       swprintf(config, 256, L"nr_preset=%d;nr_pass1_style=%d;nr_pass1_stage=%ls;nr_pass1_intensity=%.2f;nr_input_scale=%.2f",
                g_c[g_nr_sub[0]].sel, g_c[g_nr_sub[1]].sel, stage[(std::clamp)(g_c[g_nr_sub[2]].sel, 0, 2)],
                g_c[g_nr_sub[3]].sel / 100.0, g_c[g_nr_sub[4]].sel / 100.0);
-      SetEnvironmentVariableW(L"BB_NR_CONFIG", config);
+      SetEnvironmentVariableW(L"DC_NR_CONFIG", config);
     }
   }
-  if (g_fsrver >= 0 && !UserEnv(L"BB_UPSCALER")) {
-    SetEnvironmentVariableW(L"BB_UPSCALER", g_c[g_fsrver].sel == 2 ? L"fsr_amd" : g_c[g_fsrver].sel == 1 ? L"fsr4" : L"fsr3");
+  if (g_fsrver >= 0 && !UserEnv(L"DC_UPSCALER")) {
+    SetEnvironmentVariableW(L"DC_UPSCALER", g_c[g_fsrver].sel == 2 ? L"fsr_amd" : g_c[g_fsrver].sel == 1 ? L"fsr4" : L"fsr3");
   }
-  if (!UserEnv(L"BB_FFX_DIR") && Exists(g_runtime + L"\\fsr")) {
-    SetEnvironmentVariableW(L"BB_FFX_DIR", (g_runtime + L"\\fsr").c_str());
+  if (!UserEnv(L"DC_FFX_DIR") && Exists(g_runtime + L"\\fsr")) {
+    SetEnvironmentVariableW(L"DC_FFX_DIR", (g_runtime + L"\\fsr").c_str());
   }
-  if (!UserEnv(L"BB_FSR4_DIR") && Exists(g_runtime + L"\\fsr4_shaders")) {
-    SetEnvironmentVariableW(L"BB_FSR4_DIR", (g_runtime + L"\\fsr4_shaders").c_str());
+  if (!UserEnv(L"DC_FSR4_DIR") && Exists(g_runtime + L"\\fsr4_shaders")) {
+    SetEnvironmentVariableW(L"DC_FSR4_DIR", (g_runtime + L"\\fsr4_shaders").c_str());
   }
-  if (g_aa >= 0 && !UserEnv(L"BB_AA")) {
+  if (g_aa >= 0 && !UserEnv(L"DC_AA")) {
     const int a = g_c[g_aa].sel;
-    SetEnvironmentVariableW(L"BB_AA", a == 0 ? L"off" : a == 1 ? L"fsr3" : L"dlss");
+    SetEnvironmentVariableW(L"DC_AA", a == 0 ? L"off" : a == 1 ? L"fsr3" : L"dlss");
   }
-  if (g_fgen < 0 && !UserEnv(L"BB_FRAME_GEN")) SetEnvironmentVariableW(L"BB_FRAME_GEN", L"off");
-  if (g_telemetry >= 0 && !UserEnv(L"BB_TELEMETRY") && g_c[g_telemetry].sel == 1) SetEnvironmentVariableW(L"BB_TELEMETRY", L"1");
+  if (g_fgen < 0 && !UserEnv(L"DC_FRAME_GEN")) SetEnvironmentVariableW(L"DC_FRAME_GEN", L"off");
+  if (g_telemetry >= 0 && !UserEnv(L"DC_TELEMETRY") && g_c[g_telemetry].sel == 1) SetEnvironmentVariableW(L"DC_TELEMETRY", L"1");
   if (g_no_vibration >= 0 && g_c[g_no_vibration].sel == 1 && !UserEnv(L"DC_VIBRATION")) SetEnvironmentVariableW(L"DC_VIBRATION", L"0");
   if (g_no_mouse >= 0 && g_c[g_no_mouse].sel == 1 && !UserEnv(L"DC_MOUSE_STEERING")) SetEnvironmentVariableW(L"DC_MOUSE_STEERING", L"0");
   if (g_no_hotkeys >= 0 && g_c[g_no_hotkeys].sel == 1 && !UserEnv(L"DC_HOTKEYS")) SetEnvironmentVariableW(L"DC_HOTKEYS", L"0");
   if (g_triggers >= 0 && g_c[g_triggers].sel == 1) {
-    if (!UserEnv(L"BB_ADAPTIVE_TRIGGERS")) SetEnvironmentVariableW(L"BB_ADAPTIVE_TRIGGERS", L"1");
-    if (!UserEnv(L"BB_IMPULSE_TRIGGERS")) SetEnvironmentVariableW(L"BB_IMPULSE_TRIGGERS", L"1");
+    if (!UserEnv(L"DC_ADAPTIVE_TRIGGERS")) SetEnvironmentVariableW(L"DC_ADAPTIVE_TRIGGERS", L"1");
+    if (!UserEnv(L"DC_IMPULSE_TRIGGERS")) SetEnvironmentVariableW(L"DC_IMPULSE_TRIGGERS", L"1");
   }
-  if (g_fgpace >= 0 && !UserEnv(L"BB_FG_PACING") && g_c[g_fgpace].sel == 1) SetEnvironmentVariableW(L"BB_FG_PACING", L"gpu");
-  if (g_reflex >= 0 && !UserEnv(L"BB_REFLEX")) {
+  if (g_fgpace >= 0 && !UserEnv(L"DC_FG_PACING") && g_c[g_fgpace].sel == 1) SetEnvironmentVariableW(L"DC_FG_PACING", L"gpu");
+  if (g_reflex >= 0 && !UserEnv(L"DC_REFLEX")) {
     const int r = g_c[g_reflex].sel;
-    SetEnvironmentVariableW(L"BB_REFLEX", r == 0 ? L"off" : r == 1 ? L"on" : L"boost");
+    SetEnvironmentVariableW(L"DC_REFLEX", r == 0 ? L"off" : r == 1 ? L"on" : L"boost");
   }
-  if (g_raindrop_res >= 0 && !UserEnv(L"BB_RAINDROP_RES")) {
-    SetEnvironmentVariableW(L"BB_RAINDROP_RES", g_c[g_raindrop_res].sel == 1 ? L"2" : L"1");
+  if (g_raindrop_res >= 0 && !UserEnv(L"DC_RAINDROP_RES")) {
+    SetEnvironmentVariableW(L"DC_RAINDROP_RES", g_c[g_raindrop_res].sel == 1 ? L"2" : L"1");
   }
-  if (g_raindrop_normal_fmt >= 0 && !UserEnv(L"BB_RAINDROP_HQ_FMT")) {
+  if (g_raindrop_normal_fmt >= 0 && !UserEnv(L"DC_RAINDROP_HQ_FMT")) {
     const int f = g_c[g_raindrop_normal_fmt].sel;
-    SetEnvironmentVariableW(L"BB_RAINDROP_HQ_FMT", f == 2 ? L"2" : f == 1 ? L"1" : L"0");
+    SetEnvironmentVariableW(L"DC_RAINDROP_HQ_FMT", f == 2 ? L"2" : f == 1 ? L"1" : L"0");
   }
-  if (g_sample_locations >= 0 && !UserEnv(L"BB_SAMPLE_LOCATIONS")) {
-    SetEnvironmentVariableW(L"BB_SAMPLE_LOCATIONS", g_c[g_sample_locations].sel ? L"1" : L"0");
+  if (g_sample_locations >= 0 && !UserEnv(L"DC_SAMPLE_LOCATIONS")) {
+    SetEnvironmentVariableW(L"DC_SAMPLE_LOCATIONS", g_c[g_sample_locations].sel ? L"1" : L"0");
   }
-  if (g_fgen >= 0 && !UserEnv(L"BB_FRAME_GEN")) {
+  if (g_fgen >= 0 && !UserEnv(L"DC_FRAME_GEN")) {
     const int mode = g_c[g_fgen].sel;
     constexpr const wchar_t* multipliers[]{nullptr, nullptr, L"2", L"3", L"4", L"3", L"4"};
-    SetEnvironmentVariableW(L"BB_FRAME_GEN", mode == 0 ? L"off" : mode == 1 ? L"fsr3" : L"dlss");
-    if (!UserEnv(L"BB_FRAME_GEN_MULTIPLIER"))
-      SetEnvironmentVariableW(L"BB_FRAME_GEN_MULTIPLIER", multipliers[mode]);
-    if (!UserEnv(L"BB_FRAME_GEN_AUTO")) SetEnvironmentVariableW(L"BB_FRAME_GEN_AUTO", L"0");
-    if (!UserEnv(L"BB_MFG_UNLOCKER")) SetEnvironmentVariableW(L"BB_MFG_UNLOCKER", mode > 4 ? L"1" : nullptr);
+    SetEnvironmentVariableW(L"DC_FRAME_GEN", mode == 0 ? L"off" : mode == 1 ? L"fsr3" : L"dlss");
+    if (!UserEnv(L"DC_FRAME_GEN_MULTIPLIER"))
+      SetEnvironmentVariableW(L"DC_FRAME_GEN_MULTIPLIER", multipliers[mode]);
+    if (!UserEnv(L"DC_FRAME_GEN_AUTO")) SetEnvironmentVariableW(L"DC_FRAME_GEN_AUTO", L"0");
+    if (!UserEnv(L"DC_MFG_UNLOCKER")) SetEnvironmentVariableW(L"DC_MFG_UNLOCKER", mode > 4 ? L"1" : nullptr);
   }
 
   // Disable VK_LAYER_AMD_switchable_graphics_1 (from old AMD drivers) which hangs Vulkan init on hybrid laptops
@@ -3898,13 +3898,13 @@ std::wstring StartGame(HANDLE* process = nullptr) {
 
   if (g_aniso >= 0 && g_c[g_aniso].sel >= 1) {
     static const wchar_t* const kAniso[] = {L"", L"0", L"2", L"4", L"8", L"16"};
-    SetEnvironmentVariableW(L"BB_ANISO", kAniso[g_c[g_aniso].sel]);
+    SetEnvironmentVariableW(L"DC_ANISO", kAniso[g_c[g_aniso].sel]);
   }
   if (g_mirror >= 0) {
-    SetEnvironmentVariableW(L"BB_MIRROR_RATE", g_c[g_mirror].sel == 1 ? L"0" : L"1");
+    SetEnvironmentVariableW(L"DC_MIRROR_RATE", g_c[g_mirror].sel == 1 ? L"0" : L"1");
     // Diagnostics only: DRIVECLUB_MIRROR_RATE=<n> overrides the choice above (0: the scene is drawn once and then kept).
     wchar_t forced[16];
-    if (GetEnvironmentVariableW(L"DRIVECLUB_MIRROR_RATE", forced, 16) > 0) SetEnvironmentVariableW(L"BB_MIRROR_RATE", forced);
+    if (GetEnvironmentVariableW(L"DRIVECLUB_MIRROR_RATE", forced, 16) > 0) SetEnvironmentVariableW(L"DC_MIRROR_RATE", forced);
   }
   {
     // One line of the launcher's choices for the log (without the player name and folders).
@@ -3930,14 +3930,14 @@ std::wstring StartGame(HANDLE* process = nullptr) {
                                           : (size_t(c.sel) < c.items.size() ? c.items[size_t(c.sel)] : L"?");
       summary += L";";
     }
-    SetEnvironmentVariableW(L"BB_SETTINGS_SUMMARY", summary.c_str());
+    SetEnvironmentVariableW(L"DC_SETTINGS_SUMMARY", summary.c_str());
   }
-  SetEnvironmentVariableW(L"BB_USER_NAME", g_name.c_str());
-  SetEnvironmentVariableW(L"BB_FULLSCREEN", full_screen_now() ? L"1" : L"0");
-  SetEnvironmentVariableW(L"BB_TOGGLE_FILE", (user + L"\\toggles.txt").c_str());
+  SetEnvironmentVariableW(L"DC_USER_NAME", g_name.c_str());
+  SetEnvironmentVariableW(L"DC_FULLSCREEN", full_screen_now() ? L"1" : L"0");
+  SetEnvironmentVariableW(L"DC_TOGGLE_FILE", (user + L"\\toggles.txt").c_str());
   const int tier = MemoryTier();
-  SetEnvironmentVariableW(L"BB_DMEM_MB", tier == 3 ? L"17056" : tier == 2 ? L"10056" : tier == 1 ? L"8056" : L"5056");
-  SetEnvironmentVariableW(L"BB_CONFIG", (user + L"\\driveclub.ini").c_str());
+  SetEnvironmentVariableW(L"DC_DMEM_MB", tier == 3 ? L"17056" : tier == 2 ? L"10056" : tier == 1 ? L"8056" : L"5056");
+  SetEnvironmentVariableW(L"DC_CONFIG", (user + L"\\driveclub.ini").c_str());
   for (const auto& d : g_drive) {
     if (d.row >= 0 && !UserEnv(d.env)) SetEnvironmentVariableW(d.env, d.values[(std::max)(0, g_c[d.row].sel)]);
   }
@@ -4103,11 +4103,11 @@ void Play() {
 }
 
 // ------------------------------------------------------------------------------------------
-// benchmark: runs the game with BB_BENCHMARK, waits for it and shows data\user\benchmark\result.txt
+// benchmark: runs the game with DC_BENCHMARK, waits for it and shows data\user\benchmark\result.txt
 // ------------------------------------------------------------------------------------------
 std::wstring BenchResultPath() { return g_data + L"\\user\\benchmark\\result.txt"; }
 
-// The BB_BENCHMARK value for the choices on the page (keys: src/runtime_benchmark.c).
+// The DC_BENCHMARK value for the choices on the page (keys: src/runtime_benchmark.c).
 std::string BenchSpec() {
   char spec[400];
   std::snprintf(spec, sizeof spec, "track=%s,car=%s,mode=%s,tod=%d,weather=%s,rain=%s,laps=20,warmup=5,seconds=%d,timeout=420",
@@ -4285,11 +4285,11 @@ void BenchWorker() {
     SetProgress(100, L"Benchmark running. The game closes by itself when it is done.");
     before = ResultTime();  // the last result stays on show if this run fails
     const std::wstring spec = Widen(BenchSpec());
-    SetEnvironmentVariableW(L"BB_BENCHMARK", spec.c_str());
-    SetEnvironmentVariableW(L"BB_BENCHMARK_OUT", BenchResultPath().c_str());
+    SetEnvironmentVariableW(L"DC_BENCHMARK", spec.c_str());
+    SetEnvironmentVariableW(L"DC_BENCHMARK_OUT", BenchResultPath().c_str());
     error = StartGame(&game);
-    SetEnvironmentVariableW(L"BB_BENCHMARK", nullptr);  // a later Play is an ordinary game
-    SetEnvironmentVariableW(L"BB_BENCHMARK_OUT", nullptr);
+    SetEnvironmentVariableW(L"DC_BENCHMARK", nullptr);  // a later Play is an ordinary game
+    SetEnvironmentVariableW(L"DC_BENCHMARK_OUT", nullptr);
   }
   DWORD code = 1;
   if (error.empty() && game) {

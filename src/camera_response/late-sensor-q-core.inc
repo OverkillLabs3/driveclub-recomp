@@ -83,9 +83,6 @@ static int lsq_exact(const LsqStore*s,const LsqSelector*x,int64_t q,uint32_t mas
  for(unsigned i=0;i<t->count;++i)if(t->points[i].q==q){const LsqPoint*p=t->points+i;if(p->kind!=LSQ_NORMAL)return LSQ_DISCONTINUITY;if((p->mask&mask)!=mask)return LSQ_MISSING_FIELDS;*out=*p;return LSQ_OK;}
  return LSQ_UNAVAILABLE;
 }
-static int lsq_pair(const LsqStore*s,const LsqSelector*x,int64_t q,uint32_t mask,LsqPoint*previous,LsqPoint*current){
- if(q<LSQ_Q)return LSQ_UNAVAILABLE;int status=lsq_exact(s,x,q-LSQ_Q,mask,previous);if(status!=LSQ_OK)return status;status=lsq_exact(s,x,q,mask,current);if(status!=LSQ_OK)return status;return previous->epoch==current->epoch?LSQ_OK:LSQ_DISCONTINUITY;
-}
 static int lsq_hold(const LsqStore*s,const LsqSelector*x,int64_t actual_logical_T,uint32_t mask,LsqPoint*out){
  const LsqTrack*t=NULL;int status=lsq_select_track(s,x,&t);if(status<0)return status;if(!t->count)return LSQ_UNAVAILABLE;
  const LsqPoint*p=t->points+t->count-1;
@@ -97,11 +94,4 @@ static int lsq_hold(const LsqStore*s,const LsqSelector*x,int64_t actual_logical_
 /* Optional phase-specific fields are merged ONLY into the exact existing Q
  * point. HUDB0 is prePUB; it is never derived from the post-feedback velocity.
  */
-static int lsq_attach(LsqStore*s,const LsqSelector*x,int64_t q,uint64_t epoch,unsigned field,const float*value,int64_t observedT,unsigned phase){
- if(field<LSQ_PREPUB_RAWLAST||field>LSQ_BODY_BASIS||!value||observedT<0)return LSQ_INVALID;
- if(phase!=(field<=LSQ_HUD_AXIS140?LSQ_PHASE_PRIVATE_PRE_PUBLICATION:LSQ_PHASE_PRIVATE_NATIVE_SOURCE))return LSQ_INVALID;
- const LsqTrack*selected=NULL;int status=lsq_select_track(s,x,&selected);if(status!=LSQ_OK)return status;LsqTrack*t=s->tracks+(selected-s->tracks);
- for(unsigned i=0;i<t->count;++i){LsqPoint*p=t->points+i;if(p->q==q&&p->epoch==epoch){if(!lsq_finite(value,field==LSQ_BODY_BASIS?16:4))return LSQ_INVALID;if(field==LSQ_BODY_BASIS)memcpy(p->body_basis,value,64);else memcpy(p->vector[field],value,16);p->field_observed_T[field]=observedT;p->field_phase[field]=phase;p->mask|=LSQ_BIT(field);p->version=++s->version;return LSQ_OK;}}
- return LSQ_UNAVAILABLE;
-}
 #endif

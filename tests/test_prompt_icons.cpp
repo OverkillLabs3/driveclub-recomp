@@ -1,8 +1,8 @@
-// bbport: the keyboard and mouse key-guide icons (gpu/shim/bbport_prompt_icons.cpp).
+// this port: the keyboard and mouse key-guide icons (gpu/shim/prompt_icons.cpp).
 // Renders sample inputs, checks the encoder's error against the drawn pixels with this file's
 // own BC7 decoder (modes 5 and 6), and with an output folder writes <name>.rgba (drawn) and
 // <name>.bc7 (encoded, tiled) for viewing.
-#include "bbport_prompt_icons.h"
+#include "prompt_icons.h"
 
 #include <cassert>
 #include <cmath>
@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-using namespace BbPromptIcons;
+using namespace DcPromptIcons;
 
 namespace {
 
@@ -81,14 +81,14 @@ double Error(const Pixels& drawn, const std::array<uint8_t, Bytes>& encoded) {
 
 } // namespace
 
-#ifndef BB_TEST_FONT
-#define BB_TEST_FONT "gpu/third_party/fonts/DejaVuSans.ttf"
+#ifndef DC_TEST_FONT
+#define DC_TEST_FONT "gpu/third_party/fonts/DejaVuSans.ttf"
 #endif
 
 int main(int argc, char** argv) {
-    std::ifstream font_file(BB_TEST_FONT, std::ios::binary);
+    std::ifstream font_file(DC_TEST_FONT, std::ios::binary);
     if (!font_file.is_open()) {
-        std::printf("Failed to open font file: %s\n", BB_TEST_FONT);
+        std::printf("Failed to open font file: %s\n", DC_TEST_FONT);
         return 1;
     }
     std::vector<unsigned char> font((std::istreambuf_iterator<char>(font_file)), {});
@@ -165,7 +165,7 @@ int main(int argc, char** argv) {
         assert(alpha(area.w / 2, area.h / 2) > 200);
     }
 
-    // DCport: DriveClub's icons in each look DCport draws, at each texture's size, encoded into a
+    // DriveClub's icons in each look the prompts draw, at each texture's size, encoded into a
     // copy of the game's bytes with the padding blocks left as they were.
     static const char* const dc_names[DcCount] = {"cross_A", "circle_B", "square_X", "triangle_Y", "L1_LB",
                                                   "R1_RB", "L2_LT", "R2_RT", "L3_LS", "R3_RS",

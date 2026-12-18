@@ -1,0 +1,9 @@
+// DC_SHARED_LOG (shared_log.cpp): GPU write ranges in CustomHeap(SystemShared), logged once each.
+#pragma once
+#include <cstdint>
+
+namespace DcSharedLog {
+bool Enabled();
+/// GPU thread (BufferCache::StampGpuWrite).
+void GpuWrite(std::uint64_t addr, std::uint64_t size, std::uint64_t writer);
+} // namespace DcSharedLog

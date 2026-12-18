@@ -7,7 +7,7 @@
 static __attribute__((used)) uintptr_t rlmr_original_add;
 static unsigned char *rlmr_pending_add;
 static int replay_linear_mean_rebase_requested(void){
- const char*p=camera_fix_getenv("BB_REPLAY_LINEAR_MEAN_REBASE");return p&&!strcmp(p,"1");
+ const char*p=camera_fix_getenv("DC_REPLAY_LINEAR_MEAN_REBASE");return p&&!strcmp(p,"1");
 }
 static __attribute__((used,noinline)) ABI void rlmr_before_add(void*frame,void*actor,void*vehicle){
  RlqCall*c=&rlq_call;

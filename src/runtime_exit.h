@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-#ifndef BB_RUNTIME_EXIT_H
-#define BB_RUNTIME_EXIT_H
+#ifndef DC_RUNTIME_EXIT_H
+#define DC_RUNTIME_EXIT_H
 #include <stdint.h>
 #ifdef __cplusplus
 extern "C" {

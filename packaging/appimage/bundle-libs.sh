@@ -16,7 +16,7 @@ libdir=$appdir/usr/lib
 probe=$appdir/usr/bin/driveclub-probe
 prepare=$appdir/usr/bin/driveclub-prepare
 launcher=$appdir/usr/bin/driveclub-launcher
-gpu=$appdir/usr/lib/driveclub-recomp/gpu/libbbgpu.so
+gpu=$appdir/usr/lib/driveclub-recomp/gpu/libdcgpu.so
 docs=$appdir/usr/share/doc/driveclub-recomp
 mkdir -p "$libdir" "$docs"
 declare -A seen=()
@@ -80,12 +80,12 @@ in_package() {
     esac
 }
 
-# The direct dependencies of an ELF file, in ldd's "name => path" form. Cross builds (BB_ARCH set to another
+# The direct dependencies of an ELF file, in ldd's "name => path" form. Cross builds (DC_ARCH set to another
 # architecture, e.g. aarch64 on x86_64) cannot run ldd on the target's programs: their DT_NEEDED entries are
 # read with readelf and looked up on LD_LIBRARY_PATH and the target's multiarch library folders instead.
 # collect() follows the dependencies of every library it copies, so direct ones are enough.
 dependencies() {
-    local elf=$1 target=${BB_ARCH:-$(uname -m)} name dir found
+    local elf=$1 target=${DC_ARCH:-$(uname -m)} name dir found
     if [ "$target" = "$(uname -m)" ]; then
         ldd "$elf" 2>/dev/null || true
         return

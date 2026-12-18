@@ -1,4 +1,4 @@
-/* DualSense haptics (BB_ADAPTIVE_TRIGGERS=1, USB only). The controller's two voice-coil actuators are fed through its
+/* DualSense haptics (DC_ADAPTIVE_TRIGGERS=1, USB only). The controller's two voice-coil actuators are fed through its
  * USB sound card: the endpoint "Speakers (DualSense Wireless Controller)" has four channels at 48 kHz, the back left and
  * back right ones (3 and 4) drive the actuators. The sound is made from the car's data: engine note from the engine speed,
  * road and kerb bumps from the change of each wheel's load, tyre scrub from the slip, a thump at every gear change, a
@@ -284,9 +284,9 @@ static void *hap_thread(void *arg) {
 
 static void hap_start(void) {
     if (hap_on >= 0) return;
-    const char *e = getenv("BB_HAPTICS");
+    const char *e = getenv("DC_HAPTICS");
     hap_on = !(e && *e == '0');
-    const char *g = getenv("BB_HAPTICS_GAIN");
+    const char *g = getenv("DC_HAPTICS_GAIN");
     if (g && *g) hap_gain = hap_clampf((float)atof(g) / 100.0f, 0.0f, 2.0f);
     if (!hap_on) return;
 #ifdef _WIN32
