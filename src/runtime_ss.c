@@ -154,6 +154,16 @@ static ABI int32_t appcontent_addcont_info(uint32_t label, const void *entitleme
     return (int32_t)0x80D90007; /* APP_CONTENT_ERROR_DRM_NO_ENTITLEMENT */
 }
 
+/* The game asks how many add-on entitlements exist before it sizes a list of them. The generic stub returned 0
+ * without writing the count, so the game read an uninitialized stack value and wrote through a NULL list
+ * (fault at guest offset 0x6dc47b). No add-on is entitled: the count is 0. */
+static ABI int32_t entitlement_info_list(uint32_t label, void *list, uint32_t list_num, uint32_t *hit_num) {
+    (void)label; (void)list; (void)list_num;
+    if (!hit_num) return (int32_t)0x80D90002; /* parameter error */
+    *hit_num = 0;
+    return 0;
+}
+
 uintptr_t runtime_ss_resolve(const char *name) {
     uintptr_t evf = runtime_evf_resolve(name);
     if (evf) return evf;
@@ -176,6 +186,7 @@ uintptr_t runtime_ss_resolve(const char *name) {
         {"sceErrorDialogOpen", error_dialog_open}, {"sceErrorDialogUpdateStatus", error_dialog_status},
         {"sceSaveDataDialogGetResult", savedata_dialog_result},
         {"sceAppContentGetAddcontInfo", appcontent_addcont_info},
+        {"sceNpEntitlementAccessGetAddcontEntitlementInfoList", entitlement_info_list},
     };
     return RUNTIME_LOOKUP(table, name);
 }

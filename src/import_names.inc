@@ -707,6 +707,7 @@
 {"ltCfaGr2JGE","pthread_mutex_destroy"},
 {"m-I92Ab50W8","sceNpCommerceDialogTerminate"},
 {"m47juOmH0VE","sceAppContentGetAddcontInfo"},
+{"vihJsMyK6Fo","sceNpEntitlementAccessGetAddcontEntitlementInfoList"},
 {"m5wN+SwZOR4","putchar"},
 {"mDmgMOGVUqg","pthread_mutexattr_settype"},
 {"mL8NDH86iQI","sceKernelMapNamedFlexibleMemory"},
