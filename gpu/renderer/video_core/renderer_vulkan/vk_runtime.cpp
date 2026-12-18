@@ -113,6 +113,13 @@ static u32 BufferImageCopySize(const vk::BufferImageCopy& copy, const vk::Format
            width_in_blocks * block_size;
 }
 
+/// Staging bytes for a depth <-> colour copy through a buffer: the size of the image, at least 16 MiB so the pool
+/// reuses buffers. It asked for 128 MiB of VRAM each time, which crashed 8 GB cards that were nearly full.
+static u64 CopyBufferBytes(u64 image_bytes) {
+    constexpr u64 mib = 1ull << 20;
+    return std::max<u64>((image_bytes + mib - 1) / mib * mib, 16 * mib);
+}
+
 Runtime::Runtime(const Instance& instance_, Scheduler& scheduler_)
     : instance{instance_}, scheduler{scheduler_}, staging_pool{instance_, scheduler_} {
     blit_helper = std::make_unique<VideoCore::BlitHelper>(instance, scheduler);
@@ -849,7 +856,7 @@ bool Runtime::CopyColorAndDepth(VideoCore::Image* src, VideoCore::Image* dst) {
         if (src->info.num_samples == 1 && dst->info.num_samples == 1 && same_shape &&
             float32(src->info.pixel_format) && float32(dst->info.pixel_format) &&
             depth_bytes <= COPY_BUFFER_SIZE) {
-            const auto copy_ref = staging_pool.Request(COPY_BUFFER_SIZE, VideoCore::MemoryType::DeviceLocal);
+            const auto copy_ref = staging_pool.Request(CopyBufferBytes(depth_bytes), VideoCore::MemoryType::DeviceLocal);
             CopyImageWithBuffer(src, dst, copy_ref.buffer, copy_ref.offset);
             return true;
         }
@@ -892,9 +899,13 @@ bool Runtime::CopyColorAndDepth(VideoCore::Image* src, VideoCore::Image* dst) {
             return true;
         } else {
             // Perform depth from/to color copy using the intermediate copy buffer.
-            static constexpr size_t COPY_BUFFER_SIZE = 128_MB;
-            const auto copy_ref =
-                staging_pool.Request(COPY_BUFFER_SIZE, VideoCore::MemoryType::DeviceLocal);
+            const vk::BufferImageCopy whole = {
+                .imageSubresource = {.layerCount = src->info.resources.layers},
+                .imageExtent = {src->info.size.width, src->info.size.height, src->info.size.depth},
+            };
+            const auto copy_ref = staging_pool.Request(
+                CopyBufferBytes(BufferImageCopySize(whole, src->info.pixel_format)),
+                VideoCore::MemoryType::DeviceLocal);
             CopyImageWithBuffer(src, dst, copy_ref.buffer, copy_ref.offset);
             return true;
         }

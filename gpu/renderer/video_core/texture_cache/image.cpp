@@ -5,7 +5,9 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
+#include <map>
 #include <mutex>
+#include <tuple>
 #include <vector>
 #include "toggles.h"
 #include <ranges>
@@ -22,6 +24,37 @@
 #include <vk_mem_alloc.h>
 
 namespace VideoCore {
+
+namespace {
+/// vkGetPhysicalDeviceImageFormatProperties2 answered once per combination: on AMD's Windows driver each
+/// call takes about 5 ms, and a camera turn that created a few images in one frame cost 200 to 500 ms.
+vk::ResultValue<vk::ImageFormatProperties2> QueryImageFormat(
+    const Vulkan::Instance& instance, const vk::PhysicalDeviceImageFormatInfo2& info) {
+    struct Key {
+        u32 format, type, tiling;
+        u32 usage, flags;
+        bool operator<(const Key& o) const {
+            return std::tie(format, type, tiling, usage, flags) <
+                   std::tie(o.format, o.type, o.tiling, o.usage, o.flags);
+        }
+    };
+    static std::mutex mutex;
+    static std::map<Key, std::pair<vk::Result, vk::ImageFormatProperties2>> cache;
+    const Key key{u32(info.format), u32(info.type), u32(info.tiling), u32(VkImageUsageFlags(info.usage)),
+                  u32(VkImageCreateFlags(info.flags))};
+    {
+        std::scoped_lock lock{mutex};
+        if (const auto it = cache.find(key); it != cache.end()) {
+            return {it->second.first, it->second.second};
+        }
+    }
+    auto answer = instance.GetPhysicalDevice().getImageFormatProperties2(info);
+    answer.value.pNext = nullptr;
+    std::scoped_lock lock{mutex};
+    cache.emplace(key, std::make_pair(answer.result, answer.value));
+    return answer;
+}
+} // namespace
 
 using namespace Vulkan;
 
@@ -311,14 +344,14 @@ Image::Image(const Vulkan::Instance& instance, Vulkan::Runtime& runtime_,
         .flags = flags,
     };
     auto image_format_properties =
-        instance.GetPhysicalDevice().getImageFormatProperties2(format_info);
+        QueryImageFormat(instance, format_info);
     // storage usage is speculative (see ImageUsageFlags). Drivers that refuse it for a
     // format (AMD's Windows driver for BC6H) get the image without it: creating the unsupported
     // combination anyway loses the device a few frames later.
     if (image_format_properties.result == vk::Result::eErrorFormatNotSupported &&
         (usage_flags & vk::ImageUsageFlagBits::eStorage)) {
         format_info.usage = usage_flags & ~vk::ImageUsageFlagBits::eStorage;
-        image_format_properties = instance.GetPhysicalDevice().getImageFormatProperties2(format_info);
+        image_format_properties = QueryImageFormat(instance, format_info);
         if (image_format_properties.result == vk::Result::eSuccess) {
             usage_flags = format_info.usage;
             format_features = FormatFeatureFlags(usage_flags);
@@ -340,7 +373,7 @@ Image::Image(const Vulkan::Instance& instance, Vulkan::Runtime& runtime_,
         }
         flags &= ~optional;
         format_info.flags = flags;
-        image_format_properties = instance.GetPhysicalDevice().getImageFormatProperties2(format_info);
+        image_format_properties = QueryImageFormat(instance, format_info);
         if (image_format_properties.result == vk::Result::eSuccess) {
             LOG_WARNING(Render_Vulkan, "image format {}: optional create flags dropped, now {}",
                         vk::to_string(supported_format), vk::to_string(flags));
@@ -363,7 +396,7 @@ Image::Image(const Vulkan::Instance& instance, Vulkan::Runtime& runtime_,
         !(supported_samples & static_cast<vk::SampleCountFlagBits>(info.num_samples))) {
         format_info.usage = usage_flags & ~vk::ImageUsageFlagBits::eStorage;
         const auto no_storage =
-            instance.GetPhysicalDevice().getImageFormatProperties2(format_info);
+            QueryImageFormat(instance, format_info);
         if (no_storage.result == vk::Result::eSuccess &&
             (no_storage.value.imageFormatProperties.sampleCounts &
              static_cast<vk::SampleCountFlagBits>(info.num_samples))) {
