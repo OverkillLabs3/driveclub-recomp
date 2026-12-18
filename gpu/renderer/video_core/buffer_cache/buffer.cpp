@@ -17,7 +17,12 @@
 #include "video_core/renderer_vulkan/vk_scheduler.h"
 
 #include <vk_mem_alloc.h>
-#ifndef _WIN32
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
 #include <sys/mman.h>
 #endif
 
@@ -276,7 +281,14 @@ VkResult UniqueBuffer::Create(vk::BufferCreateInfo& buffer_ci, MemoryType mem_ty
 
 u8* HostShadow() {
 #ifdef _WIN32
-    UNREACHABLE_MSG("Shadowed buffer arenas are not implemented on Windows");
+    // Reserved only: CreateShadowed commits the slice an arena imports.
+    static u8* const shadow = [] {
+        void* p = VirtualAlloc(nullptr, u64{1} << 40, MEM_RESERVE, PAGE_NOACCESS);
+        ASSERT_MSG(p != nullptr, "Cannot reserve the guest address space shadow for the buffer arenas");
+        std::printf("GPU: no sparse buffers; buffer arenas shadow guest memory at %p\n", p);
+        return static_cast<u8*>(p);
+    }();
+    return shadow;
 #else
     static u8* const shadow = [] {
         constexpr u64 size = u64{1} << 40;
@@ -305,6 +317,14 @@ VkResult UniqueBuffer::CreateShadowed(const Vulkan::Instance& instance, vk::Buff
     buffer = created.value;
 
     void* host = HostShadow() + cpu_addr;
+#ifdef _WIN32
+    // Windows commits memory explicitly; an already committed page keeps its contents.
+    if (!VirtualAlloc(host, buffer_ci.size, MEM_COMMIT, PAGE_READWRITE)) {
+        LOG_ERROR(Render_Vulkan, "Cannot commit {} bytes of the arena shadow (error {})", buffer_ci.size,
+                  GetLastError());
+        return VK_ERROR_OUT_OF_HOST_MEMORY;
+    }
+#endif
     const auto host_props = device.getMemoryHostPointerPropertiesEXT(handle_type, host);
     const auto reqs = device.getBufferMemoryRequirements(buffer);
     const u32 types = host_props.value.memoryTypeBits & reqs.memoryTypeBits;
