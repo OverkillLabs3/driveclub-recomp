@@ -85,7 +85,7 @@ public sealed class Backend
             var start = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "DriveClub.Backend.exe"))
             { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = AppContext.BaseDirectory };
             // Scope the event name to this backend/game process tree, never the user's environment.
-            if (launchReadyEvent != null) start.Environment["BB_LAUNCH_READY_EVENT"] = launchReadyEvent;
+            if (launchReadyEvent != null) start.Environment["DC_LAUNCH_READY_EVENT"] = launchReadyEvent;
             start.ArgumentList.Add("--ui-" + action);
             if (request != null) { await File.WriteAllTextAsync(input, JsonSerializer.Serialize(request, JsonOptions)); start.ArgumentList.Add(input); }
             start.ArgumentList.Add(output);

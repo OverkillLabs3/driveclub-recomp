@@ -85,7 +85,7 @@ static void replay_seek_install(void) {
        memcmp(image+0x79690,delta,sizeof delta)) {
         puts("Replay seek: unsupported 1.28 signature; unchanged");return;
     }
-    const char *trace=BB_DIAGNOSTIC_ENV("BB_REPLAY_SEEK_TRACE");
+    const char *trace=DC_DIAGNOSTIC_ENV("DC_REPLAY_SEEK_TRACE");
     if(trace && trace[0]=='1') {
         static const unsigned char prefix[]={0x55,0x48,0x89,0xe5,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x53,0x50};
         replay_seek_set_time_original=(ReplaySeekSetTime)camera_rate_hook(0x762340,prefix,sizeof prefix,
@@ -94,7 +94,7 @@ static void replay_seek_install(void) {
             (uintptr_t)replay_seek_update_trace);
         printf("ReplaySeekTrace: native playhead telemetry %s\n",replay_seek_set_time_original?"on":"unavailable");
     }
-    const char *enabled=getenv("BB_REPLAY_SEEK_FIX");
+    const char *enabled=getenv("DC_REPLAY_SEEK_FIX");
     if(enabled && atoi(enabled)==0)return;
     /* The delta-time patch bypasses the game's native fixed-frame timing mode. */
     static const unsigned char variable_dt[]={0xb8,0x01,0x00,0x00,0x00};

@@ -6,11 +6,11 @@ contain the model.
 
 ## What is in the source
 
-- `gpu/shadps4/video_core/renderer_vulkan/vk_neural_rendering.{h,cpp}`: the renderer side. It prepares the
+- `gpu/renderer/video_core/renderer_vulkan/vk_neural_rendering.{h,cpp}`: the renderer side. It prepares the
   picture (`host_shaders/neural_prepare.comp`), runs the model through the bridge, and puts the result back
   (`neural_resolve.comp`, `neural_ui.comp`). With the model's input scaled below 1 it works on fewer pixels,
   which is where the saving comes from.
-- `gpu/shim/bbport_neural_settings.{h,cpp}`: the `nr_*` settings: up to four passes, each with a stage, style
+- `gpu/shim/dc_neural_settings.{h,cpp}`: the `nr_*` settings: up to four passes, each with a stage, style
   and intensity, the model preset, the input scale and the resolve method.
 - `gpu/nr_bridge/`: the adapter that loads `nvngx_dlssnr.dll`. It is built on its own (MSVC, with the NVIDIA
   DLSS SDK headers), see `CMakeLists.txt`. The output has to be named `driveclub_nr_nvngx.dll`; the model checks
@@ -22,9 +22,9 @@ The hooks are a few lines each: the presenter (final frame, stage `Present`), th
 
 ## Turning it on
 
-1. Build `driveclub_nr_nvngx.dll` and put it with your own `nvngx_dlssnr.dll` in the folder `BB_NR_RUNTIME` points
+1. Build `driveclub_nr_nvngx.dll` and put it with your own `nvngx_dlssnr.dll` in the folder `DC_NR_RUNTIME` points
    to (or next to `DriveClubGame.exe` in `runtime`).
-2. Set `nr_enabled=1` in the settings file (or `BB_NEURAL=1`), then start the game. It must be set before the
+2. Set `nr_enabled=1` in the settings file (or `DC_NEURAL=1`), then start the game. It must be set before the
    start, because the extensions are requested when the device is created.
 3. **F11** switches it off and on, **Shift+F11** steps through the styles of the first pass.
 

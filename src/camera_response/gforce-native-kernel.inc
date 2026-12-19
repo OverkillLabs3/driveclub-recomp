@@ -39,9 +39,3 @@ static void gfr_native_step(GFRNativeKernel*k,const float previous_velocity[4],c
 }
 /* Projection-only oracle is useful when the live original derivative itself
  * is already captured. This executes the same original AVX instructions. */
-static __attribute__((unused)) void gfr_native_project(GFRNativeKernel*k,const float world[4],const float matrix[16],float dt,const float previous_filter[4],float filter[4],float jolt[4],uint32_t csr,uint32_t*after){
- _Alignas(16)unsigned char component[96]={0};GFRNativeInput input={0};uint32_t saved;
- memcpy(component+0x50,previous_filter,16);memcpy(input.vector,world,16);memcpy(input.matrix,matrix,64);input.dt=dt;
- __asm__ volatile("stmxcsr %0":"=m"(saved));__asm__ volatile("ldmxcsr %0"::"m"(csr):"memory");gfr_native_execute(component,&input,jolt,k->projection);memcpy(filter,component+0x50,16);
- if(after)__asm__ volatile("stmxcsr %0":"=m"(*after));__asm__ volatile("ldmxcsr %0"::"m"(saved):"memory");
-}

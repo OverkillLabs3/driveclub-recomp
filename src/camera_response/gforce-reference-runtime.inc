@@ -28,7 +28,7 @@ typedef uintptr_t(ABI*GFRSeek)(void*,int64_t);static GFRSeek gfr_seek_original;
 static ABI uintptr_t gfr_seek(void*self,int64_t time){gfr_forget(0);uintptr_t result=gfr_seek_original(self,time);gfr_forget(0);return result;}
 #endif
 static int gfr_install(void){
- const char*p=camera_fix_getenv("BB_GFORCE_REFERENCE");if(!p||strcmp(p,"1"))return 1;
+ const char*p=camera_fix_getenv("DC_GFORCE_REFERENCE");if(!p||strcmp(p,"1"))return 1;
  if(!gfr_native_init(&gfr_kernel,image,runtime_image_size)){puts("GForceReference: original AVX signatures unavailable; no reference or observer installed");return 0;}
 #ifdef GFR_REFERENCE_OWNS_SEEK
  static const unsigned char seek[]={0x55,0x48,0x89,0xe5,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x53,0x50,0x49,0x89,0xfe};

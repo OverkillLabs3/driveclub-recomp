@@ -6,7 +6,7 @@ The video file, audio timestamps, decoder and game simulation clocks are unchang
 
 The AvPlayer source owns a playback token. Successful video start/resume activates it; pause, stop, drained end-of-file and destruction release it. Multiple active players are counted so closing one cannot clear another's active token. The presentation thread recalculates its period and credit only on a cap change and rebases its next slot to avoid releasing a burst of queued flips. Neither launcher settings nor saved preferences are rewritten.
 
-For comparison, set `BB_INTRO_PACING=0` in the game's environment before launch. The default is enabled. No SDL, force-feedback, collision-penalty or OpenXR changes are included.
+For comparison, set `DC_INTRO_PACING=0` in the game's environment before launch. The default is enabled. No SDL, force-feedback, collision-penalty or OpenXR changes are included.
 
 ## Verification
 

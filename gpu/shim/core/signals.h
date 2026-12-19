@@ -1,5 +1,5 @@
-// bbport: fault-handler registry. The C loader's SIGSEGV handler calls
-// bbgpu_handle_fault() first; registered handlers run in priority order.
+// fault-handler registry. The C loader's SIGSEGV handler calls
+// dcgpu_handle_fault() first; registered handlers run in priority order.
 #pragma once
 #include <compare>
 #include <set>

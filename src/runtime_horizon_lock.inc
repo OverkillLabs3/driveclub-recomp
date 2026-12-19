@@ -1,8 +1,8 @@
 /* Lock to horizon and camera shake (the launcher's Driving tab), DriveClub 1.28, Windows x86-64 only.
 
-   BB_LOCK_HORIZON=1: the cockpit (driver's head) camera is steadied as a driver's head is: it follows the car's slow
+   DC_LOCK_HORIZON=1: the cockpit (driver's head) camera is steadied as a driver's head is: it follows the car's slow
    pitch and roll (hills, banking) and takes out most of the quick ones (horizon_follow), much as Assetto Corsa's lock
-   to horizon does; =2: the bonnet, bumper, dash and chase cameras too. BB_CAMERA_SHAKE=<0..200>: percent
+   to horizon does; =2: the bonnet, bumper, dash and chase cameras too. DC_CAMERA_SHAKE=<0..200>: percent
    of the game's camera shake (100 as made).
 
    Cockpit: in the driver's head camera update (guest +0xb916d0, `this` in r15), at +0xb92420, +0x270..+0x2a0 hold the
@@ -24,7 +24,7 @@
    tilt is taken out instead; it still looks down at the car. Positions stay. The game's camera shake comes after both.
 
    What still tips a fixed camera then is the head swaying on the game's springs (its tilt and nod relative to the car).
-   For motion sickness its tilt and nod are smoothed over horizon_smooth_s (0.25 s; BB_LOCK_HORIZON_SMOOTH in ms, 0 off):
+   For motion sickness its tilt and nod are smoothed over horizon_smooth_s (0.25 s; DC_LOCK_HORIZON_SMOOTH in ms, 0 off):
    fast wobbles and jolts go, slow leaning stays. The heading is never smoothed, so the view does not lag the car's
    turns. Each camera (other cars have them too) keeps its own state.
 
@@ -160,7 +160,7 @@ static void horizon_level(float *cam, const float *car, const void *key, const c
 static __attribute__((used,noinline)) ABI void horizon_lock_compute(float *camera) {
     horizon_level(camera+0x270/4,camera+0x2d0/4,camera,"cockpit");
 }
-/* The other views (BB_LOCK_HORIZON=2), from the base camera update: `this` with its matrix at +0x10. */
+/* The other views (DC_LOCK_HORIZON=2), from the base camera update: `this` with its matrix at +0x10. */
 static __attribute__((used,noinline)) ABI void horizon_cameras_compute(unsigned char *camera) {
     uintptr_t vtable; memcpy(&vtable,camera,8);
     vtable-=(uintptr_t)image;
@@ -240,7 +240,7 @@ static int horizon_patch(size_t offset, const unsigned char expected[14], uintpt
 
 /* ---- camera shake ------------------------------------------------------------------------------------------------ */
 static __attribute__((used)) uintptr_t camera_shake_resume;
-static float camera_shake=1.0f;   /* BB_CAMERA_SHAKE / 100 */
+static float camera_shake=1.0f;   /* DC_CAMERA_SHAKE / 100 */
 typedef void (ABI *CameraShakeApply)(void *effect, float *matrix);
 /* One shake effect of camera's effect array (+0x78), applied as the game does (its vtable's +0x10, on the camera's
    matrix), then its change scaled: the matrix ends between the one before and the one the effect made. */
@@ -274,7 +274,7 @@ static __attribute__((naked,used)) ABI void camera_shake_bridge(void) {
 }
 
 static void horizon_lock_install(void) {
-    const char *mode=getenv("BB_LOCK_HORIZON"), *smooth=getenv("BB_LOCK_HORIZON_SMOOTH"), *shake=getenv("BB_CAMERA_SHAKE");
+    const char *mode=getenv("DC_LOCK_HORIZON"), *smooth=getenv("DC_LOCK_HORIZON_SMOOTH"), *shake=getenv("DC_CAMERA_SHAKE");
     horizon_mode=mode && (mode[0]=='1' || mode[0]=='2') && !mode[1] ? mode[0]-'0' : 0;
     if (smooth && *smooth) horizon_smooth_s=(float)atoi(smooth)/1000.0f;
     if (shake && *shake) camera_shake=(float)(atoi(shake)<0 ? 0 : atoi(shake)>200 ? 200 : atoi(shake))/100.0f;

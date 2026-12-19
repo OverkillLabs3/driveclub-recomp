@@ -1,7 +1,7 @@
 # Camera and HUD response at variable frame rates
 
 The existing **Camera shake workaround** setting selects this implementation.
-`BB_CAMERA_PATCH=0` leaves the camera hooks disabled; `BB_CAMERA_PATCH=1` enables
+`DC_CAMERA_PATCH=0` leaves the camera hooks disabled; `DC_CAMERA_PATCH=1` enables
 the complete response graph. No additional component settings are exposed.
 The launcher keeps its existing presets and saved setting.
 

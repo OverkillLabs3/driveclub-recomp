@@ -2,25 +2,25 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include "bbport_settings.h"
+#include "settings.h"
 
 
 // Run each case in a fresh process: Load() is the startup settings loader.
-// BB_CONFIG selects an isolated test file; BB_TEXTURE_REPETITION can override it.
+// DC_CONFIG selects an isolated test file; DC_TEXTURE_REPETITION can override it.
 int main(int argc, char** argv) {
     assert(argc == 2);
     const bool expected = std::strcmp(argv[1], "1") == 0;
-    BbSettings::Load();
-    auto& settings = BbSettings::Get();
+    DcSettings::Load();
+    auto& settings = DcSettings::Get();
     assert(settings.texture_repetition == expected);
     assert(settings.startup_texture_repetition == expected);
-    assert(!BbSettings::ResolutionNeedsRestart());
+    assert(!DcSettings::ResolutionNeedsRestart());
     settings.texture_repetition = !expected;
-    assert(BbSettings::ResolutionNeedsRestart());
+    assert(DcSettings::ResolutionNeedsRestart());
     // A live edit must not change the code or cache folder of existing pipelines.
     assert(settings.startup_texture_repetition == expected);
-    BbSettings::Save();
-    FILE* file = std::fopen(std::getenv("BB_CONFIG"), "r");
+    DcSettings::Save();
+    FILE* file = std::fopen(std::getenv("DC_CONFIG"), "r");
     assert(file);
     char line[256];
     bool found = false;

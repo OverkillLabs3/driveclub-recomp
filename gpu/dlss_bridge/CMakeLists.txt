@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: Copyright 2026 IFreemz (shadps4_dlss bridge), bbport contributors
+# SPDX-FileCopyrightText: Copyright 2026 IFreemz (shadps4_dlss bridge), DriveClub Recomp contributors
 # SPDX-License-Identifier: MIT
 #
 # driveclub_dlss.dll links the NVIDIA DLSS SDK (MSVC only) and is built separately from the port:
@@ -7,7 +7,7 @@
 #   cmake --build out/dlss-bridge --config Release
 
 cmake_minimum_required(VERSION 3.20)
-project(bbport_dlss LANGUAGES CXX)
+project(dc_dlss LANGUAGES CXX)
 
 set(DLSS_SDK_ROOT "" CACHE PATH "NVIDIA DLSS SDK root (contains include/ and lib/)")
 set(VULKAN_INCLUDE "" CACHE PATH "Vulkan-Headers include directory")
@@ -24,24 +24,24 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # nvsdk_ngx_s.lib is the static-CRT (/MT) variant: no Visual C++ runtime install needed.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded")
 
-add_library(bbport_dlss SHARED bbport_dlss_bridge.cpp bbport_dlss_bridge.h)
-set_target_properties(bbport_dlss PROPERTIES OUTPUT_NAME "driveclub_dlss")
-target_include_directories(bbport_dlss PRIVATE "${DLSS_SDK_ROOT}/include")
+add_library(dc_dlss SHARED dlss_bridge.cpp dlss_bridge.h)
+set_target_properties(dc_dlss PROPERTIES OUTPUT_NAME "driveclub_dlss")
+target_include_directories(dc_dlss PRIVATE "${DLSS_SDK_ROOT}/include")
 if (VULKAN_INCLUDE)
-    target_include_directories(bbport_dlss PRIVATE "${VULKAN_INCLUDE}")
+    target_include_directories(dc_dlss PRIVATE "${VULKAN_INCLUDE}")
 endif()
 
 if (WIN32)
-    target_link_libraries(bbport_dlss PRIVATE "${DLSS_SDK_ROOT}/lib/Windows_x86_64/x64/nvsdk_ngx_s.lib")
-    target_compile_definitions(bbport_dlss PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+    target_link_libraries(dc_dlss PRIVATE "${DLSS_SDK_ROOT}/lib/Windows_x86_64/x64/nvsdk_ngx_s.lib")
+    target_compile_definitions(dc_dlss PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 else()
     set(NGX_LINUX_LIB "${DLSS_SDK_ROOT}/lib/Linux_x86_64/libnvsdk_ngx.a")
     if (NOT EXISTS "${NGX_LINUX_LIB}")
         message(FATAL_ERROR "${NGX_LINUX_LIB} is missing: DLSS_SDK_ROOT needs lib/Linux_x86_64")
     endif()
-    set_target_properties(bbport_dlss PROPERTIES CXX_VISIBILITY_PRESET hidden
+    set_target_properties(dc_dlss PROPERTIES CXX_VISIBILITY_PRESET hidden
                                                  VISIBILITY_INLINES_HIDDEN ON
                                                  POSITION_INDEPENDENT_CODE ON)
-    target_link_libraries(bbport_dlss PRIVATE "${NGX_LINUX_LIB}" ${CMAKE_DL_LIBS})
-    target_link_options(bbport_dlss PRIVATE "LINKER:--no-undefined" "LINKER:--exclude-libs,ALL")
+    target_link_libraries(dc_dlss PRIVATE "${NGX_LINUX_LIB}" ${CMAKE_DL_LIBS})
+    target_link_options(dc_dlss PRIVATE "LINKER:--no-undefined" "LINKER:--exclude-libs,ALL")
 endif()

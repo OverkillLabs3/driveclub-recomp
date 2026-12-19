@@ -1,6 +1,6 @@
 /* Optional local read-only transaction observer. No native math/input/RNG writes.
  * Requires ABI, image, runtime_image_size, camera_pose_read. No extra getters.
- * BB_CAMERA_LF_TAPE must be an absolute D:\ path. This is not a fix. */
+ * DC_CAMERA_LF_TAPE must be an absolute D:\ path. This is not a fix. */
 #include <windows.h>
 #include <stdint.h>
 #include <string.h>
@@ -173,7 +173,7 @@ static int lf_tape_install_hooks(void){
     return 1;
 }
 static __attribute__((unused)) void lf_transaction_tape_install(void){
- const char*reference=camera_fix_getenv("BB_CAMERA_LF_REFERENCE");lf_native_reference_enabled=reference&&!strcmp(reference,"1");
+ const char*reference=camera_fix_getenv("DC_CAMERA_LF_REFERENCE");lf_native_reference_enabled=reference&&!strcmp(reference,"1");
  if(lf_native_reference_enabled)lf_shared_q_install();
  if(lf_reference_hooks_installed)return;
  if(lf_native_reference_enabled){lf_reference_hooks_installed=lf_tape_install_hooks();puts(lf_reference_hooks_installed?"LFReference: common native clock active without diagnostic mapping":"LFReference: hook installation failed");}

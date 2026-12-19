@@ -1,5 +1,5 @@
 /* macOS implementations behind compat_macos.h. See there for why each one exists. */
-#define BB_LOW_HEAP_IMPLEMENTATION 1
+#define DC_LOW_HEAP_IMPLEMENTATION 1
 #include "compat_macos.h"
 #ifdef __APPLE__
 #include <stdio.h>
@@ -11,7 +11,7 @@
 #include <mach/mach.h>
 #include <mach/mach_vm.h>
 /* build-macos.sh force-includes compat_macos.h before the define above: here the names are the
- * system allocator's, which bb_low_free and bb_low_realloc pass foreign pointers on to. */
+ * system allocator's, which dc_low_free and dc_low_realloc pass foreign pointers on to. */
 #undef malloc
 #undef calloc
 #undef realloc
@@ -45,17 +45,17 @@ static int reserve(uintptr_t start, uintptr_t end) {
     return -1;
 }
 __attribute__((constructor(101))) static void reserve_guest_range(void) {
-    reserve(BB_MAC_LOW_HEAP, BB_MAC_LOW_END);
-    reserve(BB_MAC_USER_MIN, BB_MAC_USER_MAX);
+    reserve(DC_MAC_LOW_HEAP, DC_MAC_LOW_END);
+    reserve(DC_MAC_USER_MIN, DC_MAC_USER_MAX);
     reservation_ok = 1;
 }
-int bb_mac_reserved(uintptr_t address, size_t size) {
+int dc_mac_reserved(uintptr_t address, size_t size) {
     return reservation_ok &&
-           ((address >= BB_MAC_LOW_HEAP && address + size <= BB_MAC_LOW_END) ||
-            (address >= BB_MAC_USER_MIN && address + size <= BB_MAC_USER_MAX));
+           ((address >= DC_MAC_LOW_HEAP && address + size <= DC_MAC_LOW_END) ||
+            (address >= DC_MAC_USER_MIN && address + size <= DC_MAC_USER_MAX));
 }
-int bb_mac_unreserve_release(void *address, size_t size) {
-    if (!bb_mac_reserved((uintptr_t)address, size)) return munmap(address, size);
+int dc_mac_unreserve_release(void *address, size_t size) {
+    if (!dc_mac_reserved((uintptr_t)address, size)) return munmap(address, size);
     return mmap(address, size, PROT_NONE, MAP_PRIVATE | MAP_ANON | MAP_FIXED, -1, 0) == MAP_FAILED ? -1 : 0;
 }
 
@@ -81,7 +81,7 @@ int memfd_create(const char *name, unsigned flags) {
 static int before(const struct timespec *a, const struct timespec *b) {
     return a->tv_sec < b->tv_sec || (a->tv_sec == b->tv_sec && a->tv_nsec < b->tv_nsec);
 }
-int bb_mac_mutex_timedlock(pthread_mutex_t *mutex, const struct timespec *deadline) {
+int dc_mac_mutex_timedlock(pthread_mutex_t *mutex, const struct timespec *deadline) {
     for (long nap = 1000;; nap = nap < 500000 ? nap * 2 : nap) {
         int e = pthread_mutex_trylock(mutex);
         if (e != EBUSY) return e;
@@ -92,7 +92,7 @@ int bb_mac_mutex_timedlock(pthread_mutex_t *mutex, const struct timespec *deadli
         nanosleep(&t, NULL);
     }
 }
-void bb_mac_signal_other_threads(int sig) {
+void dc_mac_signal_other_threads(int sig) {
     thread_act_array_t list;
     mach_msg_type_number_t count = 0;
     if (task_threads(mach_task_self(), &list, &count) != KERN_SUCCESS) return;
@@ -106,7 +106,7 @@ void bb_mac_signal_other_threads(int sig) {
 }
 
 /* ---- time ---- */
-int bb_mac_clock_nanosleep(clockid_t clock, int flags, const struct timespec *request, struct timespec *remain) {
+int dc_mac_clock_nanosleep(clockid_t clock, int flags, const struct timespec *request, struct timespec *remain) {
     struct timespec wait = *request;
     if (flags & TIMER_ABSTIME) {
         struct timespec now;
@@ -121,7 +121,7 @@ int bb_mac_clock_nanosleep(clockid_t clock, int flags, const struct timespec *re
 }
 
 /* ---- misc ---- */
-ssize_t bb_mac_getrandom(void *buffer, size_t length, unsigned flags) {
+ssize_t dc_mac_getrandom(void *buffer, size_t length, unsigned flags) {
     (void)flags;
     arc4random_buf(buffer, length);
     return (ssize_t)length;
@@ -138,7 +138,7 @@ ssize_t process_vm_readv(pid_t pid, const struct iovec *local, unsigned long nlo
     }
     return (ssize_t)got;
 }
-void bb_mac_close_from(int lowest) {
+void dc_mac_close_from(int lowest) {
     struct rlimit limit;
     int top = getrlimit(RLIMIT_NOFILE, &limit) == 0 && limit.rlim_cur < 65536 ? (int)limit.rlim_cur : 65536;
     for (int fd = lowest; fd < top; ++fd) close(fd);
@@ -146,7 +146,7 @@ void bb_mac_close_from(int lowest) {
 
 /* ---- the main thread ----
  * Cocoa (SDL's window and its events) works on the process's first thread only. main() hands
- * the runtime to a second thread and keeps the first for jobs posted with bb_mac_run_on_main:
+ * the runtime to a second thread and keeps the first for jobs posted with dc_mac_run_on_main:
  * the GPU library's window loop, which on Linux and Windows has a thread of its own. */
 typedef struct MainJob { struct MainJob *next; void (*fn)(void *); void *arg; } MainJob;
 static pthread_mutex_t main_jobs_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -156,11 +156,11 @@ typedef struct { int (*body)(int, char **); int argc; char **argv; } MainArgs;
 
 static void *runtime_thread(void *opaque) {
     const MainArgs *args = opaque;
-    bb_mac_setname(pthread_self(), "bb:main");
+    dc_mac_setname(pthread_self(), "bb:main");
     exit(args->body(args->argc, args->argv));
 }
-void bb_mac_run_on_main(void (*fn)(void *), void *arg) {
-    MainJob *job = bb_low_malloc(sizeof *job);
+void dc_mac_run_on_main(void (*fn)(void *), void *arg) {
+    MainJob *job = dc_low_malloc(sizeof *job);
     if (!job) abort();
     job->next = NULL; job->fn = fn; job->arg = arg;
     pthread_mutex_lock(&main_jobs_lock);
@@ -169,7 +169,7 @@ void bb_mac_run_on_main(void (*fn)(void *), void *arg) {
     pthread_cond_signal(&main_jobs_ready);
     pthread_mutex_unlock(&main_jobs_lock);
 }
-int bb_mac_main(int (*body)(int, char **), int argc, char **argv) {
+int dc_mac_main(int (*body)(int, char **), int argc, char **argv) {
     static MainArgs args;
     args.body = body; args.argc = argc; args.argv = argv;
     /* The stack the first thread would have had (8 MiB by default), at least. */
@@ -195,17 +195,17 @@ int bb_mac_main(int (*body)(int, char **), int argc, char **argv) {
         if (!main_jobs) main_jobs_tail = &main_jobs;
         pthread_mutex_unlock(&main_jobs_lock);
         job->fn(job->arg);
-        bb_low_free(job);
+        dc_low_free(job);
     }
 }
 
 /* ---- the runtime's heap below 1 TiB ----
- * 64 KiB pages over [BB_MAC_LOW_HEAP, BB_MAC_LOW_HEAP_END). A page holds blocks of one
+ * 64 KiB pages over [DC_MAC_LOW_HEAP, DC_MAC_LOW_HEAP_END). A page holds blocks of one
  * power-of-two class (16 B to 32 KiB, so each block is aligned to its size), or is part of a
  * run of pages for one larger allocation. No headers: the page table says what a pointer is. */
 #define HEAP_PAGE_SHIFT 16
 #define HEAP_PAGE ((size_t)1 << HEAP_PAGE_SHIFT)
-#define HEAP_PAGES ((size_t)((BB_MAC_LOW_HEAP_END - BB_MAC_LOW_HEAP) >> HEAP_PAGE_SHIFT))
+#define HEAP_PAGES ((size_t)((DC_MAC_LOW_HEAP_END - DC_MAC_LOW_HEAP) >> HEAP_PAGE_SHIFT))
 #define CLASSES 12 /* 16 << 0 ... 16 << 11 = 32 KiB */
 enum { PAGE_UNUSED = 0, PAGE_RUN_HEAD = 0x40, PAGE_RUN_TAIL = 0x80 };
 static uint8_t page_kind[HEAP_PAGES];   /* 1 + class, or a run marker */
@@ -217,10 +217,10 @@ static size_t next_page;
 static os_unfair_lock heap_lock = OS_UNFAIR_LOCK_INIT;
 
 static int ours(const void *p) {
-    return (uintptr_t)p >= BB_MAC_LOW_HEAP && (uintptr_t)p < BB_MAC_LOW_HEAP_END;
+    return (uintptr_t)p >= DC_MAC_LOW_HEAP && (uintptr_t)p < DC_MAC_LOW_HEAP_END;
 }
-static size_t page_of(const void *p) { return ((uintptr_t)p - BB_MAC_LOW_HEAP) >> HEAP_PAGE_SHIFT; }
-static void *page_address(size_t page) { return (void *)(uintptr_t)(BB_MAC_LOW_HEAP + (page << HEAP_PAGE_SHIFT)); }
+static size_t page_of(const void *p) { return ((uintptr_t)p - DC_MAC_LOW_HEAP) >> HEAP_PAGE_SHIFT; }
+static void *page_address(size_t page) { return (void *)(uintptr_t)(DC_MAC_LOW_HEAP + (page << HEAP_PAGE_SHIFT)); }
 static int class_of(size_t size) {
     int c = 0;
     while (c < CLASSES && ((size_t)16 << c) < size) ++c;
@@ -287,7 +287,7 @@ static size_t heap_size(const void *p) {
     if (kind == PAGE_RUN_HEAD) return (size_t)run_pages[page_of(p)] << HEAP_PAGE_SHIFT;
     return (size_t)16 << (kind - 1);
 }
-void bb_low_free(void *p) {
+void dc_low_free(void *p) {
     if (!p) return;
     if (!ours(p)) { free(p); return; }
     os_unfair_lock_lock(&heap_lock);
@@ -307,43 +307,43 @@ void bb_low_free(void *p) {
     }
     os_unfair_lock_unlock(&heap_lock);
 }
-void *bb_low_malloc(size_t size) { return heap_alloc(size, 16); }
-void *bb_low_calloc(size_t count, size_t size) {
+void *dc_low_malloc(size_t size) { return heap_alloc(size, 16); }
+void *dc_low_calloc(size_t count, size_t size) {
     if (size && count > SIZE_MAX / size) { errno = ENOMEM; return NULL; }
     void *p = heap_alloc(count * size, 16);
     if (p) memset(p, 0, count * size);
     return p;
 }
-void *bb_low_realloc(void *p, size_t size) {
-    if (!p) return bb_low_malloc(size);
-    if (!size) { bb_low_free(p); return NULL; }
+void *dc_low_realloc(void *p, size_t size) {
+    if (!p) return dc_low_malloc(size);
+    if (!size) { dc_low_free(p); return NULL; }
     size_t old = ours(p) ? heap_size(p) : malloc_size(p);
     if (ours(p) && size <= old && (old <= 16 || size > old / 2)) return p;
     void *q = heap_alloc(size, 16);
     if (!q) return NULL;
     memcpy(q, p, old < size ? old : size);
-    bb_low_free(p);
+    dc_low_free(p);
     return q;
 }
-void *bb_low_aligned_alloc(size_t alignment, size_t size) {
+void *dc_low_aligned_alloc(size_t alignment, size_t size) {
     if (!alignment || (alignment & (alignment - 1)) || alignment > HEAP_PAGE) { errno = EINVAL; return NULL; }
     return heap_alloc(size, alignment);
 }
-int bb_low_posix_memalign(void **out, size_t alignment, size_t size) {
-    void *p = bb_low_aligned_alloc(alignment < sizeof(void *) ? sizeof(void *) : alignment, size);
+int dc_low_posix_memalign(void **out, size_t alignment, size_t size) {
+    void *p = dc_low_aligned_alloc(alignment < sizeof(void *) ? sizeof(void *) : alignment, size);
     if (!p) return errno;
     *out = p;
     return 0;
 }
-char *bb_low_strdup(const char *text) {
+char *dc_low_strdup(const char *text) {
     size_t n = strlen(text) + 1;
-    char *p = bb_low_malloc(n);
+    char *p = dc_low_malloc(n);
     if (p) memcpy(p, text, n);
     return p;
 }
-char *bb_low_strndup(const char *text, size_t length) {
+char *dc_low_strndup(const char *text, size_t length) {
     size_t n = strnlen(text, length);
-    char *p = bb_low_malloc(n + 1);
+    char *p = dc_low_malloc(n + 1);
     if (p) { memcpy(p, text, n); p[n] = 0; }
     return p;
 }

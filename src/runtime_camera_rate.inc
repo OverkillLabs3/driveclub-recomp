@@ -36,26 +36,6 @@ static ABI void camera_rate_update(void *self, unsigned index, void *matrix, flo
     camera_rate_dt=previous; camera_rate_active=active;
     camera_dynamics_self=previous_dynamics;
 }
-static ABI float camera_rate_impulse(void *self, float magnitude) {
-    uintptr_t caller=(uintptr_t)__builtin_return_address(0)-runtime_image_base;
-    if (camera_noise_fixed_step || !camera_rate_active || !camera_noise_caller(caller))
-        return camera_rate_impulse_original(self,magnitude);
-    static _Thread_local CameraNoiseClock clocks[256];
-    CameraNoiseClock *clock=NULL;
-    for (unsigned i=0;i<256;++i) {
-        if (!clocks[i].self) clocks[i].self=self;
-        if (clocks[i].self==self) { clock=&clocks[i]; break; }
-    }
-    if (!clock) return camera_rate_impulse_original(self,magnitude);
-    ULONGLONG now=GetTickCount64();
-    if (now-clock->last>250) clock->credit=0;
-    clock->last=now;
-    unsigned ticks=camera_noise_ticks(&clock->credit,camera_rate_dt);
-    float velocity; memcpy(&velocity,(unsigned char *)self+0x10,4);
-    for (unsigned i=0;i<ticks;++i)
-        velocity=camera_rate_impulse_original(self,magnitude);
-    return velocity;
-}
 typedef struct {
     void *self;
     double credit;

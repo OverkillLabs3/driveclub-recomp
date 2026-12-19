@@ -12,7 +12,7 @@
 # Host tools (arm64 Homebrew is fine for these): cmake ninja pkg-config nasm glslang
 set -euo pipefail
 cd -- "$(dirname -- "$0")/../.."
-deps=${BB_DEPS_DIR:-$PWD/out/deps-macos}
+deps=${DC_DEPS_DIR:-$PWD/out/deps-macos}
 src=$deps/src
 cache=$deps/cache
 jobs=$(sysctl -n hw.ncpu 2>/dev/null || echo 8)
@@ -113,9 +113,9 @@ if ! done_mark "$moltenvk_mark"; then
     lipo -info "$dylib" | grep -q x86_64 || { echo "MoltenVK has no x86_64 slice: $dylib" >&2; exit 1; }
     cp "$dylib" "$deps/lib/libMoltenVK.dylib"
     mkdir -p "$deps/share/vulkan/icd.d"
-    # Listed as an ordinary driver: the video core (shadPS4's) creates its instance without
+    # Listed as an ordinary driver: the video core  creates its instance without
     # VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR, which the loader requires to show a
-    # portability driver. shadPS4's own macOS package does the same.
+    # portability driver. the original own macOS package does the same.
     cat > "$deps/share/vulkan/icd.d/MoltenVK_icd.json" <<'EOF'
 {
     "file_format_version": "1.0.0",
@@ -214,7 +214,7 @@ if ! done_mark "miniupnpc-$miniupnpc_version"; then
     mark "miniupnpc-$miniupnpc_version"
 fi
 if ! done_mark "epoll-shim-$epoll_shim_version"; then
-    # The PS4 network library's epoll, over kqueue (shadPS4 uses it on macOS too).
+    # The PS4 network library's epoll, over kqueue .
     github jiixyj/epoll-shim "$epoll_shim_version" epoll-shim
     cmake_x86 "$src/epoll-shim" "$src/epoll-shim-build" -DBUILD_TESTING=OFF -DBUILD_SHARED_LIBS=ON
     mark "epoll-shim-$epoll_shim_version"
@@ -251,7 +251,7 @@ fi
 
 cat > "$deps/deps.env" <<EOF
 # Written by packaging/macos/fetch-deps.sh. Sourced by build-macos.sh.
-export BB_DEPS_DIR="$deps"
+export DC_DEPS_DIR="$deps"
 export PKG_CONFIG_LIBDIR="$deps/lib/pkgconfig:$deps/share/pkgconfig"
 unset PKG_CONFIG_PATH
 export CMAKE_PREFIX_PATH="$deps"

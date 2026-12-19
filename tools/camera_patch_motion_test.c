@@ -62,9 +62,9 @@ int main(void) {
     const unsigned char target_entry[]={0x55,0x48,0x89,0xe5,0x41,0x57,0x41,0x56,0x53,0x48,0x81,0xec,0x88,0,0,0};
     const unsigned char target_unwind[]={0x48,0x8d,0x65,0xe8,0x5b,0x41,0x5e,0x41,0x5f,0x5d};
     entry(0xccd600,target_entry,sizeof target_entry,target_unwind,sizeof target_unwind,(uintptr_t)target_mock);
-    _putenv("BB_CAMERA_PATCH=");camera_patch_install();assert(!memcmp(image+0xcc8820,update,sizeof update));
-    _putenv("BB_CAMERA_PATCH=0");camera_patch_install();assert(!memcmp(image+0xcc8820,update,sizeof update));
-    _putenv("BB_CAMERA_PATCH=1");camera_patch_install();
+    _putenv("DC_CAMERA_PATCH=");camera_patch_install();assert(!memcmp(image+0xcc8820,update,sizeof update));
+    _putenv("DC_CAMERA_PATCH=0");camera_patch_install();assert(!memcmp(image+0xcc8820,update,sizeof update));
+    _putenv("DC_CAMERA_PATCH=1");camera_patch_install();
     assert(camera_rate_update_original && camera_rate_impulse_original);
     unsigned char self[64]={0};
     for(unsigned i=0;i<120;++i) ((CameraRateUpdate)(image+0xcc8820))(self,7,(void *)0x12340,1.0f/120,1.0f/120);

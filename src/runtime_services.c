@@ -6,7 +6,7 @@
  * Every entry here is an explicit contract; unknown functions still stop. */
 #define _GNU_SOURCE
 #include "runtime.h"
-#include "gpu/bbgpu.h"
+#include "gpu/dcgpu.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -51,10 +51,10 @@ static int next_id=1;
 static int new_id(void) { pthread_mutex_lock(&lock); int id=next_id++; pthread_mutex_unlock(&lock); return id; }
 static void note(const char *what) { printf("Runtime: %s\n",what); }
 
-/* Debug: BB_GUEST_PATCH="0xADDR=HEXBYTES,..." writes bytes into guest code before the game uses
+/* Debug: DC_GUEST_PATCH="0xADDR=HEXBYTES,..." writes bytes into guest code before the game uses
  * it (applied when UserService initializes), to try out changes to the eboot without rebuilding. */
 static void apply_guest_patches(void) {
-    const char *spec=getenv("BB_GUEST_PATCH");
+    const char *spec=getenv("DC_GUEST_PATCH");
     if (!spec || !*spec) return;
     char buf[1024]; snprintf(buf,sizeof buf,"%s",spec);
     for (char *item=strtok(buf,","); item; item=strtok(NULL,",")) {
@@ -79,17 +79,17 @@ static void apply_guest_patches(void) {
     }
 }
 
-/* Debug: BB_GUEST_TRACE="0xADDR,0xADDR,..." puts an int3 at each guest address and logs the
- * registers whenever one is hit (at most BB_GUEST_TRACE_MAX times each, default 20), then lets the
+/* Debug: DC_GUEST_TRACE="0xADDR,0xADDR,..." puts an int3 at each guest address and logs the
+ * registers whenever one is hit (at most DC_GUEST_TRACE_MAX times each, default 20), then lets the
  * instruction run: restore the byte, single-step it, put the int3 back. Windows only. */
 #ifdef _WIN32
 #define TRACE_MAX 32
 static struct { uintptr_t addr; unsigned char orig; int hits; } traces[TRACE_MAX];
 static int trace_count, trace_limit=20;
 static __thread int trace_rearm=-1;
-/* BB_GUEST_TRACE_DUMP="reg:len" also hex-dumps len bytes at that register on every hit. */
+/* DC_GUEST_TRACE_DUMP="reg:len" also hex-dumps len bytes at that register on every hit. */
 static void trace_dump(const CONTEXT *c) {
-    const char *spec=getenv("BB_GUEST_TRACE_DUMP");
+    const char *spec=getenv("DC_GUEST_TRACE_DUMP");
     if (!spec || !*spec) return;
     char reg[8]={0}; unsigned len=0;
     if (sscanf(spec,"%7[a-z0-9]:%i",reg,&len)!=2 || !len) return;
@@ -144,9 +144,9 @@ static LONG CALLBACK trace_handler(EXCEPTION_POINTERS *e) {
     return EXCEPTION_CONTINUE_SEARCH;
 }
 static void install_guest_traces(void) {
-    const char *spec=getenv("BB_GUEST_TRACE");
+    const char *spec=getenv("DC_GUEST_TRACE");
     if (!spec || !*spec) return;
-    if (getenv("BB_GUEST_TRACE_MAX")) trace_limit=atoi(getenv("BB_GUEST_TRACE_MAX"));
+    if (getenv("DC_GUEST_TRACE_MAX")) trace_limit=atoi(getenv("DC_GUEST_TRACE_MAX"));
     AddVectoredExceptionHandler(1,trace_handler);
     char buf[1024]; snprintf(buf,sizeof buf,"%s",spec);
     for (char *item=strtok(buf,","); item && trace_count<TRACE_MAX; item=strtok(NULL,",")) {
@@ -162,7 +162,7 @@ static void install_guest_traces(void) {
         ++trace_count;
     }
 }
-/* Debug: BB_GUEST_SAMPLE=1 samples every game thread 20 times a second (suspend, read rip and the
+/* Debug: DC_GUEST_SAMPLE=1 samples every game thread 20 times a second (suspend, read rip and the
  * stack) and every 10 s prints the guest code addresses seen most, as rip and as return addresses
  * on the stack: shows where the game waits. */
 #include <tlhelp32.h>
@@ -229,7 +229,7 @@ static DWORD WINAPI sampler(void *arg) {
     return 0;
 }
 static void start_guest_sampler(void) {
-    if (!getenv("BB_GUEST_SAMPLE")) return;
+    if (!getenv("DC_GUEST_SAMPLE")) return;
     CreateThread(NULL,0,sampler,NULL,0,NULL);
     printf("Guest sampler started\n");
 }
@@ -255,7 +255,7 @@ static ABI int32_t user_list(int32_t *ids) {
 }
 static ABI int32_t user_name(int32_t id,char *name,uint64_t size) {
     if (id!=USER_ID || !name) return USER_INVALID_ARGUMENT;
-    const char *value=getenv("BB_USER_NAME") ? getenv("BB_USER_NAME") : "Player";
+    const char *value=getenv("DC_USER_NAME") ? getenv("DC_USER_NAME") : "Player";
     if (strlen(value)+1>size) return (int32_t)0x8096000a; /* BUFFER_TOO_SHORT */
     strcpy(name,value); return 0;
 }
@@ -270,7 +270,7 @@ static ABI int32_t user_event(int32_t *event) {
 }
 
 /* ---- SystemService ---- */
-static int language(void) { const char *v=getenv("BB_LANGUAGE"); return v ? atoi(v) : 1; }
+static int language(void) { const char *v=getenv("DC_LANGUAGE"); return v ? atoi(v) : 1; }
 static ABI int32_t system_param(int32_t id,int32_t *value) {
     if (!value) return SYSTEM_PARAMETER;
     switch (id) {
@@ -310,8 +310,8 @@ void runtime_push_system_event(uint32_t type,const void *param,size_t size) {
 
 /* Co-op: game custom data (private lobby invitations, challenges) that friends sent this player.
  * A console's system announces each item with a GAME_CUSTOM_DATA event; here a thread asks the
- * community server (BB_COOP_SERVER, default 127.0.0.1:8080) every 3 s for new items addressed to
- * BB_NP_LOCAL and raises the event. The game's handler (guest 0x8001583e0) copies the 32-byte
+ * community server (DC_COOP_SERVER, default 127.0.0.1:8080) every 3 s for new items addressed to
+ * DC_NP_LOCAL and raises the event. The game's handler (guest 0x8001583e0) copies the 32-byte
  * parameter: item id (u64), online id (16 chars, terminator, 3 pad), user id. */
 #define GAME_CUSTOM_DATA_EVENT 0x10000004u
 static int http_get_local(const char *host,int port,const char *path,char *out,size_t size) {
@@ -334,8 +334,8 @@ static int http_get_local(const char *host,int port,const char *path,char *out,s
 }
 static void *custom_data_poll(void *arg) {
     (void)arg;
-    const char *me=getenv("BB_NP_LOCAL");
-    const char *server=getenv("BB_COOP_SERVER") ? getenv("BB_COOP_SERVER") : "127.0.0.1:8080";
+    const char *me=getenv("DC_NP_LOCAL");
+    const char *server=getenv("DC_COOP_SERVER") ? getenv("DC_COOP_SERVER") : "127.0.0.1:8080";
     char host[64]; int port=8080;
     snprintf(host,sizeof host,"%s",server);
     char *colon=strchr(host,':');
@@ -379,7 +379,7 @@ static void start_custom_data_poll(void) {
     static int started;
     if (started) return;
     started=1;
-    const char *online=getenv("BB_ONLINE"), *me=getenv("BB_NP_LOCAL");
+    const char *online=getenv("DC_ONLINE"), *me=getenv("DC_NP_LOCAL");
     if (!online || online[0]!='1' || !me || !*me) return;
     pthread_t t;
     if (!pthread_create(&t,NULL,custom_data_poll,NULL)) pthread_detach(t);
@@ -564,20 +564,20 @@ static ABI int32_t ime_init(const ImeParam *param, const void *extended) {
     char initial[512], prompt[256];
     utf16_to_utf8(param->buffer,param->max_length,initial,sizeof(initial));
     utf16_to_utf8(param->title,128,prompt,sizeof(prompt));
-    const char *preset=getenv("BB_IME_TEXT");
+    const char *preset=getenv("DC_IME_TEXT");
     if (preset) { ime_complete(0,preset); return 0; }
     /* An empty field starts with the player name (launcher) or "Player": a controller alone
      * can accept it (the port has no on-screen keyboard). */
-    const char *name=getenv("BB_USER_NAME");
+    const char *name=getenv("DC_USER_NAME");
     const char *start=initial[0] ? initial : name && *name ? name : "Player";
-    if (!bbgpu_text_input_begin(start,prompt[0] ? prompt : "Text")) ime_complete(0,start);
+    if (!dcgpu_text_input_begin(start,prompt[0] ? prompt : "Text")) ime_complete(0,start);
     else printf("Runtime: ImeDialog opened: shown on screen; keyboard Enter or Cross accepts, Esc or Circle cancels\n");
     return 0;
 }
 static ABI int32_t ime_status(void) {
     if (ime.running) {
         char text[512];
-        int state=bbgpu_text_input_poll(text,sizeof(text));
+        int state=dcgpu_text_input_poll(text,sizeof(text));
         if (state) ime_complete(state==1 ? 0 : 1,text);
     }
     return ime.running ? 1 : ime.finished ? 2 : 0; /* Running / Finished / None */
@@ -837,7 +837,7 @@ static const RuntimeExport exports[]={
     {"sceDiscMapIsRequestOnHDD",discmap_on_hdd}, {"sceDiscMap_8A828CAEE7EDD5E9",discmap_8a82},
     {"sceVoiceInit",ok_void}, {"sceVoiceEnd",ok_void},
 };
-/* Co-op (BB_ONLINE=1): network and PSN calls go to the shadNet libraries in bbgpu when they
+/* Co-op (DC_ONLINE=1): network and PSN calls go to the shadNet libraries in dcgpu when they
  * implement them. Trophies, voice and the store/profile dialogs stay here. */
 static int online_symbol(const char *symbol) {
     static const char *const online[]={"sceNet","sceNp","sceHttp","sceSsl","sceRudp"};
@@ -851,11 +851,11 @@ static int online_symbol(const char *symbol) {
 }
 uintptr_t runtime_services_resolve(const char *name) {
     static int online=-1;
-    if (online<0) { const char *v=getenv("BB_ONLINE"); online=v && v[0]=='1'; }
+    if (online<0) { const char *v=getenv("DC_ONLINE"); online=v && v[0]=='1'; }
     if (online) {
         const char *symbol=runtime_symbol(name);
         if (symbol && online_symbol(symbol)) {
-            uintptr_t address=bbgpu_resolve(name);
+            uintptr_t address=dcgpu_resolve(name);
             if (address) return address;
             printf("Co-op: %s has no online version; using the offline one\n",symbol);
         }

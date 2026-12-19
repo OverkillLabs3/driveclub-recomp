@@ -10,7 +10,7 @@ NAME="driveclub-recomp-$VERSION-win64"
 OUT="release/$NAME"
 
 # The player release is built with link-time optimization and the recorded profile (about 10% more FPS).
-if [ -f pgo/default.profdata ]; then export BB_PGO=use BB_LTO=ON; fi
+if [ -f pgo/default.profdata ]; then export DC_PGO=use DC_LTO=ON; fi
 bash build.sh
 mkdir -p out/launcher
 windres -I launcher launcher/launcher.rc -O coff -o out/launcher/launcher.res.o
@@ -41,14 +41,14 @@ strip --strip-all "$OUT/runtime/DriveClubGame.exe" || true
 cp patches/DriveClub.xml "$OUT/runtime/patches/"
 mkdir -p "$OUT/runtime/skip_intro" && cp -r packaging/skip_intro/. "$OUT/runtime/skip_intro/"   # the "Skip the intro video" option
 # FSR 4 (v07 INT8) model files: MIT, built by Q2RTX from AMD's FidelityFX SDK source. FSR4_ASSETS=<folder> uses a copy
-# already on disk, otherwise they are downloaded (pinned commit). The game finds them through BB_FSR4_DIR (the launcher sets it).
+# already on disk, otherwise they are downloaded (pinned commit). The game finds them through DC_FSR4_DIR (the launcher sets it).
 FSR4_SRC="${FSR4_ASSETS:-out/fsr4_shaders}"
 if [ ! -f "$FSR4_SRC/LICENSE-FSR4-v07.txt" ]; then bash packaging/fetch_fsr4_assets.sh "$FSR4_SRC"; fi
 mkdir -p "$OUT/runtime/fsr4_shaders"
 for f in "$FSR4_SRC"/*; do
   case "$f" in *_drs_*|*/opt) ;; *) cp -r "$f" "$OUT/runtime/fsr4_shaders/" ;; esac
 done
-# AMD's signed FSR SDK 2.4 Vulkan DLLs for FSR 4.1 on Radeon; the game finds them in runtime/fsr (the launcher sets BB_FFX_DIR).
+# AMD's signed FSR SDK 2.4 Vulkan DLLs for FSR 4.1 on Radeon; the game finds them in runtime/fsr (the launcher sets DC_FFX_DIR).
 AMD_FSR_SRC="${AMD_FSR_DIR:-out/amd_fsr}"
 bash packaging/fetch_amd_fsr.sh "$AMD_FSR_SRC"
 mkdir -p "$OUT/runtime/fsr"

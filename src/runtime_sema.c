@@ -2,7 +2,7 @@
  * Priority-ordered semaphores are approximated by FIFO order. */
 #define _GNU_SOURCE
 #include "runtime.h"
-#include "../gpu/shim/bbport_diagnostics.h"
+#include "../gpu/shim/diagnostics.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -71,7 +71,7 @@ static void throttle_background(void) {
     }
     static int backoff_enabled = -1;
     if (__builtin_expect(backoff_enabled < 0, 0)) {
-        const char *env = getenv("BB_SPIN_BACKOFF");
+        const char *env = getenv("DC_SPIN_BACKOFF");
         backoff_enabled = !(env && env[0] == '0');
     }
     if (!backoff_enabled) return;
@@ -118,7 +118,7 @@ static int32_t wait_count(uint32_t id,int32_t need,uint32_t *timeout,int block) 
     else {
         /* Priority-ordered semaphores (attr 2) are served FIFO: there is no
            PS4 priority scheduler, host threads run at equal priority. */
-        static int trace_sema=-1; if (trace_sema<0) trace_sema=BB_DIAGNOSTIC_ENV("BB_TRACE_SEMA")!=NULL; if (trace_sema) fprintf(stderr,"Runtime: blocking wait on semaphore %u (need %d, count %d)\n",id,need,s->count); /* deadlock diagnosis */
+        static int trace_sema=-1; if (trace_sema<0) trace_sema=DC_DIAGNOSTIC_ENV("DC_TRACE_SEMA")!=NULL; if (trace_sema) fprintf(stderr,"Runtime: blocking wait on semaphore %u (need %d, count %d)\n",id,need,s->count); /* deadlock diagnosis */
         Waiter w={.need=need};
         pthread_condattr_t attr;
         host_check(pthread_condattr_init(&attr));

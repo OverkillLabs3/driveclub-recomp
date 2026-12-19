@@ -1,4 +1,4 @@
-#include "../gpu/shim/bbport_diagnostics.h"
+#include "../gpu/shim/diagnostics.h"
 /* Force feedback: the game drives forces only for a Logitech wheel, through the bundled logiWheel.prx. Its exports
  * are replaced here (by NID; the names are not public) so that the game sees a Logitech wheel whenever a wheel is
  * connected, and the forces it plays go to that wheel through SDL's haptic API (DirectInput force feedback).
@@ -243,13 +243,13 @@ static void ffb_software_pass(SDL_Haptic *haptic, const LogiEffectParams *want, 
 static bool ffb_log(void);
 /* The tyre grip drop (runtime_pad.c, tyre_grip_step): each wheel's share of its grip this physics step, 1 while it
  * grips, down to 0.75 as it slides; live while it runs. The model's front tyres take it for their fall past the limit,
- * so the wheel goes as light as the car's tyres; BB_FFB_GRIP_MATCH=0 keeps the model's own estimate (comparisons). */
+ * so the wheel goes as light as the car's tyres; DC_FFB_GRIP_MATCH=0 keeps the model's own estimate (comparisons). */
 static float ffb_grip_factor[4]={1.0f,1.0f,1.0f,1.0f};
 static bool ffb_grip_live;
 /* The grip drop's table of the player's wheels (runtime_pad.c), emptied by the haptic thread once the car's steps stop:
  * a new event's cars can take that memory before the player's first step. */
 static uintptr_t *ffb_grip_wheels;
-/* Diagnostic builds with BB_FFB_TRACE: the surface under each front wheel this step (runtime_pad.c, surface_watch), a
+/* Diagnostic builds with DC_FFB_TRACE: the surface under each front wheel this step (runtime_pad.c, surface_watch), a
  * number from the order the surfaces were first met (-1: none), for the trace's P rows */
 static int ffb_surface[2]={-1,-1};
 #define PH_MECH_TRAIL 0.35f   /* the mechanical trail as a share of the pneumatic trail of a tyre that grips */
@@ -269,18 +269,18 @@ static struct {
     uint64_t key;                 /* the car's key for its own gain (ffb_car_key) */
     float relaxed[2]; bool relaxed_set;   /* each front tyre's moment after its relaxation length */
 } ph={.m=PTHREAD_MUTEX_INITIALIZER};
-/* BB_FFB_TRACE=1: every physics step of the player's car (P rows) and every pass of the haptic thread (H rows) to
+/* DC_FFB_TRACE=1: every physics step of the player's car (P rows) and every pass of the haptic thread (H rows) to
  * logs/ffb_trace_<time>.csv, for measuring how the force follows the car: how often the game's physics comes, how long
  * the force takes to reach the wheel, how it builds and drops with the tyres' slip, and (wheel position against the
  * car's steering angle) how the game follows the wheel. Opened by ffb_start before the haptic thread runs; diagnostic
- * builds only (BB_DIAGNOSTICS=ON), as BB_FFB_LOG. */
+ * builds only (DC_DIAGNOSTICS=ON), as DC_FFB_LOG. */
 static FILE *ffb_trace_file;
 static pthread_mutex_t ffb_trace_m=PTHREAD_MUTEX_INITIALIZER;
 static uint64_t ffb_trace_t0;
 static void ffb_trace_open(void) {
-    const char *e=BB_DIAGNOSTIC_ENV("BB_FFB_TRACE");
+    const char *e=DC_DIAGNOSTIC_ENV("DC_FFB_TRACE");
     if (!e || !*e || *e=='0') return;
-    const char *dir=getenv("BB_CRASH_DIR");   /* the launcher's logs folder */
+    const char *dir=getenv("DC_CRASH_DIR");   /* the launcher's logs folder */
     char path[700];
     const time_t t=time(NULL);
     const struct tm *tm=localtime(&t);
@@ -303,7 +303,7 @@ static void ffb_trace_open(void) {
     printf("Runtime: FFB trace to %s\n",path);
 }
 
-/* BB_CAR_DUMP helpers: guest memory the dump may read, and a C++ object's class name from its vtable (Itanium ABI:
+/* DC_CAR_DUMP helpers: guest memory the dump may read, and a C++ object's class name from its vtable (Itanium ABI:
  * vtable[-1] is the type_info, whose +8 is the mangled name). */
 static bool car_dump_heap(uintptr_t p) {   /* no sums on p: "no object" markers such as ~0 must not wrap into range */
     return (p>=0x2000000000ull && p<=0x2021200000ull-0x400) || (p>=0xf000000000ull && p<=0xf015200000ull-0x400);
@@ -383,11 +383,11 @@ static uint64_t ffb_car_key(uintptr_t setup) {
     float v[6]; uintptr_t drive;
     const uint64_t h=ffb_car_hash(setup,v,&drive);
     printf("Runtime: FFB car %016llx (setup %g %g %g, drivetrain %g %g %g)\n",(unsigned long long)h,v[0],v[1],v[2],v[3],v[4],v[5]);
-    /* BB_CAR_DUMP=1 (diagnostic builds): the car's setup (0x800 bytes) and drivetrain (0x400) as dwords and floats to
+    /* DC_CAR_DUMP=1 (diagnostic builds): the car's setup (0x800 bytes) and drivetrain (0x400) as dwords and floats to
      * logs/car_<key>.txt, for finding the drivetrain's values (the differential) by comparing cars */
-    const char *dump=BB_DIAGNOSTIC_ENV("BB_CAR_DUMP");
+    const char *dump=DC_DIAGNOSTIC_ENV("DC_CAR_DUMP");
     if (dump && *dump && *dump!='0') {
-        const char *dir=getenv("BB_CRASH_DIR");
+        const char *dir=getenv("DC_CRASH_DIR");
         char path[700];
         snprintf(path,sizeof path,"%s/car_%016llx.txt",dir && *dir ? dir : ".",(unsigned long long)h);
         FILE *f=fopen(path,"wb");
@@ -452,9 +452,9 @@ static void ffb_physics_step(const float *st, const uint8_t *in, uintptr_t car) 
      * tyre's load, so the self-centring moment grows faster than the lateral force: heavier in a compression, lighter
      * over a crest. Each front tyre's trail times its load over its own load of the last 0.5 s, 0.3x to 2x: bumps,
      * dips, crests and a bridge's beams change it, a steady corner (its weight transfer) keeps the weight the gains were
-     * set for. The mechanical trail is the geometry's and stays. BB_FFB_LOAD_TRAIL=0: a fixed trail (comparisons). */
+     * set for. The mechanical trail is the geometry's and stays. DC_FFB_LOAD_TRAIL=0: a fixed trail (comparisons). */
     static int load_trail=-1;
-    if (load_trail<0) { const char *e=getenv("BB_FFB_LOAD_TRAIL"); load_trail=!(e && *e=='0'); }
+    if (load_trail<0) { const char *e=getenv("DC_FFB_LOAD_TRAIL"); load_trail=!(e && *e=='0'); }
     for (int i=0;i<2;++i) {
         if (ph.held_load[i]<=0.0f) ph.held_load[i]=load[i];
         ph.held_load[i]+=(load[i]-ph.held_load[i])*(1.0f-expf(-dt/0.5f));
@@ -482,7 +482,7 @@ static void ffb_physics_step(const float *st, const uint8_t *in, uintptr_t car) 
             const float used=ffb_ph_combined ? hypotf(lat[i],lon[i]) : fabsf(lat[i]);
             const float u=fminf(1.0f,used/load[i]/ph.mu), u2=u*u;
             static int match=-1;
-            if (match<0) { const char *e=getenv("BB_FFB_GRIP_MATCH"); match=!(e && *e=='0'); }
+            if (match<0) { const char *e=getenv("DC_FFB_GRIP_MATCH"); match=!(e && *e=='0'); }
             const float past=fmaxf(0.0f,fabsf(slip[i])-a_sat);
             const float fall=match && ffb_grip_live ? ffb_grip_factor[i] : 1.0f-0.3f*fminf(1.0f,past/0.25f);
             ph.x[i]=u;
@@ -587,7 +587,7 @@ static void ffb_physics_step(const float *st, const uint8_t *in, uintptr_t car) 
                 ffb_grip_factor[0],ffb_grip_factor[1],ffb_grip_factor[2],ffb_grip_factor[3],ffb_surface[0],ffb_surface[1]);
         pthread_mutex_unlock(&ffb_trace_m);
     }
-    /* BB_FFB_LOG: ten lines a second of the model while driving */
+    /* DC_FFB_LOG: ten lines a second of the model while driving */
     static uint64_t logged; static unsigned lines;
     if (ffb_log() && now-logged>=100000 && lines<6000) {
         logged=now; ++lines;
@@ -603,7 +603,7 @@ static bool ffb_physics_live(void) {
     pthread_mutex_unlock(&ph.m);
     return live;
 }
-static bool ffb_zero;   /* BB_FFB_DRY=2: every force at zero strength */
+static bool ffb_zero;   /* DC_FFB_DRY=2: every force at zero strength */
 static struct {
     int id, damper_id, friction_id, inertia_id, buzz_id; bool running, damper_running, friction_running, inertia_running, buzz_running;
     Sint16 sent; Uint16 damper_sent, friction_sent, inertia_sent, buzz_sent, buzz_period; bool buzz_told;
@@ -691,8 +691,8 @@ static void ffb_gain_buttons(uint64_t car) {
         const bool pressed=down[b] && !was_down[b];
         was_down[b]=down[b];
         if (!pressed) continue;
-        if (!ffb_physics) { bbgpu_overlay_note("FFB gain per car: with Reworked Physics only"); continue; }
-        if (!car) { bbgpu_overlay_note("FFB gain per car: drive a car first"); continue; }
+        if (!ffb_physics) { dcgpu_overlay_note("FFB gain per car: with Reworked Physics only"); continue; }
+        if (!car) { dcgpu_overlay_note("FFB gain per car: drive a car first"); continue; }
         int i=ffb_car_find(car);
         if (i<0 && ffb_car_count<(int)(sizeof ffb_cars/sizeof *ffb_cars)) { i=ffb_car_count++; ffb_cars[i].key=car; ffb_cars[i].percent=100; }
         if (i<0) continue;
@@ -701,7 +701,7 @@ static void ffb_gain_buttons(uint64_t car) {
         ffb_cars_save();
         char note[96];
         snprintf(note,sizeof note,"FFB %d%% for this car   (FFB gain + / -)",percent);
-        bbgpu_overlay_note(note);
+        dcgpu_overlay_note(note);
         printf("Runtime: FFB %d%% for car %016llx\n",percent,(unsigned long long)car);
     }
 }
@@ -936,8 +936,8 @@ static bool ffb_settings_reload(void) {
     return true;
 }
 
-/* BB_FFB_LOG=1: the effects as the game sets them, and ten lines a second of the forces while driving (for tuning). */
-static bool ffb_log(void) { static int on=-1; if (on<0) { const char *e=BB_DIAGNOSTIC_ENV("BB_FFB_LOG"); on=e && *e && *e!='0'; } return on; }
+/* DC_FFB_LOG=1: the effects as the game sets them, and ten lines a second of the forces while driving (for tuning). */
+static bool ffb_log(void) { static int on=-1; if (on<0) { const char *e=DC_DIAGNOSTIC_ENV("DC_FFB_LOG"); on=e && *e && *e!='0'; } return on; }
 static void ffb_log_params(const char *what, int id, const LogiEffectParams *p) {
     static unsigned n;
     if (ffb_log() && n++<400) printf("Runtime: FFB %s %d: type %u a %d b %d c %d d %d e %d f %d\n",what,id,p->type,p->a,p->b,p->c,p->d,p->e,p->f);
@@ -1079,7 +1079,7 @@ static void *ffb_thread(void *unused) {
                    f&SDL_HAPTIC_SQUARE ? "yes" : "no",f&SDL_HAPTIC_GAIN ? "yes" : "no");
             /* The device gain is left as the player set it in the wheel's software: some drivers keep a gain set
              * here as their own setting (see the safety note above). The gains are applied to the forces themselves,
-             * and BB_FFB_DRY=2 makes every force zero there. */
+             * and DC_FFB_DRY=2 makes every force zero there. */
             pthread_mutex_lock(&ffb.m);
             for (int i=0;i<LOGI_EFFECTS;++i) ffb.fx[i].dirty=ffb.fx[i].used;
             ffb.autocenter_dirty=true;
@@ -1234,17 +1234,17 @@ static void ffb_start(void) {
     ffb.started=true;
     pthread_mutex_unlock(&ffb.m);
     if (!start) return;
-    /* BB_FFB_DRY=1: the game computes its forces, but none reach the wheel; 2: the physics model runs and sends its
+    /* DC_FFB_DRY=1: the game computes its forces, but none reach the wheel; 2: the physics model runs and sends its
      * forces at zero strength, the game's are left out (unattended test runs) */
-    { const char *e=getenv("BB_FFB_DRY");
+    { const char *e=getenv("DC_FFB_DRY");
       if (e && *e=='2') { ffb_zero=true; printf("Runtime: FFB dry run: every force at zero strength\n"); }
       else if (e && *e && *e!='0') { printf("Runtime: FFB dry run: no forces to the wheel\n"); return; } }
-    /* BB_FFB_MODEL=game|software|physics: the model for this start, whatever default.ini says (test runs) */
-    { const char *e=getenv("BB_FFB_MODEL");
-      if (e && *e) { ffb_software=!strcmp(e,"software"); ffb_physics=!strcmp(e,"physics"); printf("Runtime: FFB model %s (BB_FFB_MODEL)\n",e); } }
-    /* BB_FFB_TYRE=grip|classic: wheel_ffb_physics_tyre for this start (test runs) */
-    { const char *e=getenv("BB_FFB_TYRE");
-      if (e && *e) { ffb_ph_tyre_grip=!strncmp(e,"grip",4); printf("Runtime: FFB tyre %s (BB_FFB_TYRE)\n",ffb_ph_tyre_grip ? "grip" : "classic"); } }
+    /* DC_FFB_MODEL=game|software|physics: the model for this start, whatever default.ini says (test runs) */
+    { const char *e=getenv("DC_FFB_MODEL");
+      if (e && *e) { ffb_software=!strcmp(e,"software"); ffb_physics=!strcmp(e,"physics"); printf("Runtime: FFB model %s (DC_FFB_MODEL)\n",e); } }
+    /* DC_FFB_TYRE=grip|classic: wheel_ffb_physics_tyre for this start (test runs) */
+    { const char *e=getenv("DC_FFB_TYRE");
+      if (e && *e) { ffb_ph_tyre_grip=!strncmp(e,"grip",4); printf("Runtime: FFB tyre %s (DC_FFB_TYRE)\n",ffb_ph_tyre_grip ? "grip" : "classic"); } }
     ffb_trace_open();
     pthread_t t;
     if (pthread_create(&t,NULL,ffb_thread,NULL)==0) pthread_detach(t);
@@ -1275,7 +1275,7 @@ static ABI int32_t logi_read_state(uint8_t *state) {
     /* The wheel now, with the buttons of the pad last read on the wheel port (gamepad, keyboard and wheel). */
     PadData d; memset(&d,0,sizeof d);
     pthread_mutex_lock(&lock);
-    wheel_sample(&d,bbgpu_overlay_captures_input());
+    wheel_sample(&d,dcgpu_overlay_captures_input());
     d.buttons|=wheel_last_read.buttons;
     pthread_mutex_unlock(&lock);
     WheelExtension w; memcpy(&w,d.extension,sizeof w);

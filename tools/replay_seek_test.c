@@ -8,7 +8,7 @@
 #include <math.h>
 #include <assert.h>
 #define ABI __attribute__((sysv_abi))
-#define BB_DIAGNOSTIC_ENV(name) ((char *)0)
+#define DC_DIAGNOSTIC_ENV(name) ((char *)0)
 static unsigned char *image;
 static uintptr_t runtime_image_base;
 static uint64_t runtime_image_size;
@@ -69,12 +69,12 @@ int main(void) {
     unsigned char *getter=image+0x79690+sizeof delta;
     const unsigned char load[]={0x48,0xb8},tail[]={0xf3,0x0f,0x10,0x00,0xc3};
     uintptr_t dt=(uintptr_t)&test_dt;memcpy(getter,load,2);memcpy(getter+2,&dt,8);memcpy(getter+10,tail,5);
-    _putenv("BB_REPLAY_SEEK_FIX=1");replay_seek_install();
+    _putenv("DC_REPLAY_SEEK_FIX=1");replay_seek_install();
     assert(!memcmp(image+0x10bed4,replay_seek_counter_expected,sizeof replay_seek_counter_expected));
     const unsigned char variable_dt[]={0xb8,0x01,0x00,0x00,0x00};memcpy(image+0xd84800,variable_dt,sizeof variable_dt);
-    _putenv("BB_REPLAY_SEEK_FIX=0");replay_seek_install();
+    _putenv("DC_REPLAY_SEEK_FIX=0");replay_seek_install();
     assert(!memcmp(image+0x10bed4,replay_seek_counter_expected,sizeof replay_seek_counter_expected));
-    _putenv("BB_REPLAY_SEEK_FIX=1");image[0x10bed4+80]^=1;
+    _putenv("DC_REPLAY_SEEK_FIX=1");image[0x10bed4+80]^=1;
     unsigned char guarded[sizeof replay_seek_counter_expected+16];
     memcpy(guarded,image+0x10bed4-8,sizeof guarded);replay_seek_install();
     assert(!memcmp(guarded,image+0x10bed4-8,sizeof guarded));image[0x10bed4+80]^=1;

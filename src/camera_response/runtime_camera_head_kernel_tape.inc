@@ -1,6 +1,6 @@
 #ifndef CAMERA_HEAD_KERNEL_TAPE_INCLUDED
 #define CAMERA_HEAD_KERNEL_TAPE_INCLUDED
-/* Paired core input/output transaction; optional BB_CAMERA_HEAD_TAPE=D:\\....
+/* Paired core input/output transaction; optional DC_CAMERA_HEAD_TAPE=D:\\....
  * Original coupled body/head math B919A1..B91DF5 remains unchanged.
  * Requires image, runtime_image_base/runtime_image_size and camera_pose_read.
  * Optional HKT_FRAME_READ(unsigned*) supplies a measured global frame identity.
@@ -234,7 +234,7 @@ static int hkt_signatures(void){
 static int hkt_install(void){
  if(hkt_installed)return 1;wchar_t path[4096];DWORD n=0;
  int valid_path=n>=4&&n<4096&&((path[0]=='D'||path[0]=='d')&&path[1]==':'&&(path[2]=='\\'||path[2]=='/'));
- const char*requested=camera_fix_getenv("BB_CAMERA_HEAD_REFERENCE");if(!valid_path&&(!requested||atoi(requested)!=1)&&!hpr_group_active_for_head())return 0;
+ const char*requested=camera_fix_getenv("DC_CAMERA_HEAD_REFERENCE");if(!valid_path&&(!requested||atoi(requested)!=1)&&!hpr_group_active_for_head())return 0;
  if(!hkt_signatures()){puts("HeadKernelTape: unsupported original coupled-kernel signature; observer not installed");return 0;}
  unsigned char*code=VirtualAlloc(NULL,4096,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);if(!code)return 0;
  /* Relocate original first16 bytes. VMOVAPS is copied; RIP-relative VUCOMISS is

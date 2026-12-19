@@ -10,19 +10,19 @@ for tool in clang cmake ninja pkg-config; do
 done
 # Source paths in the binary (assert and log messages) are written relative to the repository.
 root="$(cygpath -m "$PWD")"
-case "${BB_DIAGNOSTICS:-OFF}" in
+case "${DC_DIAGNOSTICS:-OFF}" in
     ON|on|1|TRUE|true) diagnostic=ON; build=out/gpu-diagnostics; output=out/DriveClubGame.diagnostics.exe ;;
     OFF|off|0|FALSE|false) diagnostic=OFF; build=out/gpu; output=out/DriveClubGame.exe ;;
-    *) echo 'BB_DIAGNOSTICS must be ON or OFF.' >&2; exit 1 ;;
+    *) echo 'DC_DIAGNOSTICS must be ON or OFF.' >&2; exit 1 ;;
 esac
 
-# BB_PGO=use with BB_LTO=ON builds with the recorded profile (pgo/default.profdata); the default build is the fast one.
-# BB_EXTRA_FLAGS allows optional microarchitecture tuning (e.g. "-march=ivybridge -mtune=ivybridge").
-cmake -S gpu -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBB_PGO="${BB_PGO:-off}" \
-    -DBB_DIAGNOSTICS="$diagnostic" -DBB_LTO="${BB_LTO:-OFF}" -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
-    -DBB_STREAMLINE_SDK="${BB_STREAMLINE_SDK:-}" \
-    -DCMAKE_C_FLAGS="-ffile-prefix-map=$root=. ${BB_EXTRA_FLAGS:-}" \
-    -DCMAKE_CXX_FLAGS="-ffile-prefix-map=$root=. ${BB_EXTRA_FLAGS:-}" >/dev/null
+# DC_PGO=use with DC_LTO=ON builds with the recorded profile (pgo/default.profdata); the default build is the fast one.
+# DC_EXTRA_FLAGS allows optional microarchitecture tuning (e.g. "-march=ivybridge -mtune=ivybridge").
+cmake -S gpu -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DDC_PGO="${DC_PGO:-off}" \
+    -DDC_DIAGNOSTICS="$diagnostic" -DDC_LTO="${DC_LTO:-OFF}" -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+    -DDC_STREAMLINE_SDK="${DC_STREAMLINE_SDK:-}" \
+    -DCMAKE_C_FLAGS="-ffile-prefix-map=$root=. ${DC_EXTRA_FLAGS:-}" \
+    -DCMAKE_CXX_FLAGS="-ffile-prefix-map=$root=. ${DC_EXTRA_FLAGS:-}" >/dev/null
 if ! ninja -C "$build" DriveClubGame > "$build-build.log" 2>&1; then
     grep -v '^[[]' "$build-build.log" | tail -40 >&2
     echo "Build failed (full log: $build-build.log)" >&2

@@ -7,7 +7,7 @@
     fprintf(stderr, "Vulkan: %s returned %d\n", #call, r); exit(1); } } while (0)
 
 int vulkan_smoke(void) {
-    VkApplicationInfo app = {.sType=VK_STRUCTURE_TYPE_APPLICATION_INFO, .pApplicationName="Bloodborne native probe", .apiVersion=VK_API_VERSION_1_0};
+    VkApplicationInfo app = {.sType=VK_STRUCTURE_TYPE_APPLICATION_INFO, .pApplicationName="DriveClub native probe", .apiVersion=VK_API_VERSION_1_0};
     VkInstanceCreateInfo ici = {.sType=VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, .pApplicationInfo=&app};
 #ifdef __APPLE__
     /* MoltenVK is a portability driver: the loader lists it only when asked to. */
@@ -65,4 +65,20 @@ int vulkan_smoke(void) {
     vkDestroyCommandPool(device, pool, NULL); vkDestroyBuffer(device, buffer, NULL);
     vkFreeMemory(device, allocation, NULL); vkDestroyDevice(device, NULL); vkDestroyInstance(instance, NULL);
     return ok ? 0 : 1;
+}
+
+/* Prints the first device's name, for launch scripts that adapt to the driver. */
+int vulkan_device_name(void) {
+    VkApplicationInfo app = {.sType=VK_STRUCTURE_TYPE_APPLICATION_INFO, .pApplicationName="DriveClub device query", .apiVersion=VK_API_VERSION_1_0};
+    VkInstanceCreateInfo ici = {.sType=VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, .pApplicationInfo=&app};
+    VkInstance instance;
+    if (vkCreateInstance(&ici, NULL, &instance) != VK_SUCCESS) return 1;
+    uint32_t count = 1;
+    VkPhysicalDevice physical;
+    VkResult result = vkEnumeratePhysicalDevices(instance, &count, &physical);
+    if ((result != VK_SUCCESS && result != VK_INCOMPLETE) || !count) { vkDestroyInstance(instance, NULL); return 1; }
+    VkPhysicalDeviceProperties properties; vkGetPhysicalDeviceProperties(physical, &properties);
+    printf("%s\n", properties.deviceName);
+    vkDestroyInstance(instance, NULL);
+    return 0;
 }

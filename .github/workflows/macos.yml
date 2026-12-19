@@ -5,6 +5,17 @@ on:
   push:
     tags: ['v*']
     branches: ['test-**']
+  pull_request:
+    paths:
+      - '.github/workflows/macos.yml'
+      - 'build-macos.sh'
+      - 'cpu/**'
+      - 'gpu/**'
+      - 'launcher/prepare.*'
+      - 'packaging/macos/**'
+      - 'patches/moltenvk/**'
+      - 'src/**'
+      - 'third_party/**'
 
 permissions:
   contents: read
@@ -14,7 +25,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  BB_LTO: 'OFF'
+  DC_LTO: 'OFF'
 
 jobs:
   macos:

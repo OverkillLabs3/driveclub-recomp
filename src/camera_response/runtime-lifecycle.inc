@@ -42,7 +42,7 @@ static size_t rpl_gateway(unsigned char*p,const RplHook*h){
  return n;
 }
 static int rpl_install(void){
- const char*e=camera_fix_getenv("BB_REPLAY_PACKET_LIFECYCLE");if(!e||strcmp(e,"1"))return 0;
+ const char*e=camera_fix_getenv("DC_REPLAY_PACKET_LIFECYCLE");if(!e||strcmp(e,"1"))return 0;
  if(rpl_installed)return 1;
  #include "lifecycle-spec.inc"
  for(unsigned i=0;i<18;++i){RplHook*h=&rpl_hooks[i];if(runtime_image_size<h->site+h->size||memcmp(image+h->site,h->signature,h->size)){printf("ReplayPacketLifecycle: unsupported hook %u; not installed\n",i);return 0;}}

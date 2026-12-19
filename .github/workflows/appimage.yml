@@ -20,8 +20,8 @@ on:
       - 'patches/**'
       - 'src/**'
       - 'tools/font_cjk_fallback_test.c'
-      - 'tools/launcher_linux.cpp'
-      - 'tools/prepare_cli.cpp'
+      - 'launcher/linux/launcher_linux.cpp'
+      - 'launcher/linux/prepare_cli.cpp'
 
 permissions:
   contents: read
@@ -32,9 +32,9 @@ concurrency:
 
 env:
   # The release uses LTO and a PGO profile; the CI AppImage is built without either for a
-  # faster, reproducible run (BB_LTO=ON works, it only takes much longer).
-  BB_LTO: 'OFF'
-  BB_PGO: 'off'
+  # faster, reproducible run (DC_LTO=ON works, it only takes much longer).
+  DC_LTO: 'OFF'
+  DC_PGO: 'off'
   CC: clang
   CXX: clang++
 

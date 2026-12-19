@@ -1,11 +1,11 @@
-#include "bbport_intro_pacing.h"
+#include "intro_pacing.h"
 #include <cassert>
 #include <iostream>
 #include <thread>
 #include <vector>
 
 int main() {
-    using namespace BbIntroPacing;
+    using namespace DcIntroPacing;
     assert(IsIntro("newui\\art\\dc_attract_video_30fps_11.v3_256.mp4"));
     assert(IsIntro("/app0/newui/art/dc_attract_video_30fps_11.v3_256.mp4"));
     assert(!IsIntro("newui/art/unrelated.mp4"));

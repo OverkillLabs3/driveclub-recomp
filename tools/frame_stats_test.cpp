@@ -1,7 +1,7 @@
-#include "../gpu/shim/bbport_frame_stats.h"
+#include "../gpu/shim/frame_stats.h"
 #include <cassert>
 #include <cmath>
-using BbOverlay::FrameTimingStats;
+using DcOverlay::FrameTimingStats;
 int main() {
   FrameTimingStats stats;
   const auto origin = FrameTimingStats::Clock::time_point{};

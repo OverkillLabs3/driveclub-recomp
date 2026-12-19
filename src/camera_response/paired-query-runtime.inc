@@ -120,7 +120,7 @@ static void pqn_packet_mark(RpkRecord*r){
 #include "paired-query-bridges.inc"
 static void pqn_jump(unsigned char*p,uintptr_t target){memcpy(p,"\xff\x25\0\0\0\0",6);memcpy(p+6,&target,8);}
 static int paired_query_install(void){
- const char*e=camera_fix_getenv("BB_REPLAY_PAIRED_QUERY_Q");if(!e||strcmp(e,"1"))return 0;
+ const char*e=camera_fix_getenv("DC_REPLAY_PAIRED_QUERY_Q");if(!e||strcmp(e,"1"))return 0;
  if(!rpl_installed||!rpl_roles_enabled||!rpq_enabled||!rpkt_original){puts("PairedQueryQ: original packet/lifecycle/roles prerequisites unavailable; disabled");return 0;}
  static const unsigned char peek[]={0x55,0x48,0x89,0xe5,0x41,0x57,0x41,0x56,0x41,0x54,0x53,0x49,0x89,0xce,0x49,0x89,0xd7};
  static const unsigned char main[]={0x55,0x48,0x89,0xe5,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x53,0x48,0x83,0xec,0x18};

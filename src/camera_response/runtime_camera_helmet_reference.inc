@@ -55,7 +55,7 @@ static float camera_helmet_step_at(void*self,float dt,unsigned axis){
     unsigned char before[0x2c];int readable=camera_pose_read((uintptr_t)self,before,sizeof before);
     float result=camera_dynamics_spring_original(self,dt);float native_return=result;CRSState native_after={NAN,NAN};
     readable=readable&&camera_pose_read((uintptr_t)self+0x14,&native_after.x,4)&&camera_pose_read((uintptr_t)self+0x10,&native_after.v,4);
-    /* Explicit BB_CAMERA_REFERENCE_HELMET controls this private adapter; native30 still passes through. */
+    /* Explicit DC_CAMERA_REFERENCE_HELMET controls this private adapter; native30 still passes through. */
     HCSClock global_clock=hcs_read_clock(chr_scope->frame,dt);if(!global_clock.valid){camera_helmet_invalidate((uintptr_t)chr_scope->owner);CHR_COUNT(unsupported);return result;}
     if(!readable||!input.ready||input.self!=self||memcmp(&input.dt,&dt,4)||input.post_v!=crs_float(before,0x10)||
        crs_float(input.before,0x14)!=crs_float(before,0x14)||!crs_settings_same(input.before,before)||!crs_supported(before)||!isfinite(input.force)||!(dt>0)||global_clock.dt_us>8*33333){camera_helmet_invalidate((uintptr_t)chr_scope->owner);CHR_COUNT(unsupported);return result;}
@@ -113,7 +113,7 @@ static int chr_ctor_hook(const unsigned char*expected){
     uintptr_t target=(uintptr_t)camera_helmet_constructor_bridge;memcpy(image+0xd2c5b0,"\x48\xb8",2);memcpy(image+0xd2c5b2,&target,8);memcpy(image+0xd2c5ba,"\xff\xe0",2);memset(image+0xd2c5bc,0x90,3);FlushInstructionCache(GetCurrentProcess(),image+0xd2c5b0,15);return 1;
 }
 static void camera_helmet_reference_install(int requested){
-    const char*enabled=camera_fix_getenv("BB_CAMERA_REFERENCE_HELMET");if(!requested||!enabled||strcmp(enabled,"1"))return;
+    const char*enabled=camera_fix_getenv("DC_CAMERA_REFERENCE_HELMET");if(!requested||!enabled||strcmp(enabled,"1"))return;
     static const unsigned char update[]={0x55,0x48,0x89,0xe5,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x53,0x48,0x83,0xec,0x78};
     static const unsigned char ctor[]={0x55,0x48,0x89,0xe5,0x41,0x56,0x53,0x48,0x89,0xfb,0xe8,0xa1,0x55,0x80,0xff};
     static const unsigned char config[]={0x55,0x48,0x89,0xe5,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x53,0x50};

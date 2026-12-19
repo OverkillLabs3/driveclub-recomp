@@ -26,7 +26,7 @@ static SHORT test_key(int k){int down=k==VK_ADD||k==VK_OEM_PLUS?plus_key:k==VK_S
 #define GetAsyncKeyState test_key
 #include "../src/runtime_environment_timelapse.inc"
 #include "../src/runtime_scene_debug.inc"
-#include "../gpu/shim/bbport_scene_clock.h"
+#include "../gpu/shim/scene_clock.h"
 static void set_scale(double x){env_store_double(&env_frame_scale_bits,x);}
 static const unsigned char time_sig[]={0x55,0x48,0x89,0xe5,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x53,0x48,0x81,0xec,0xf8,0,0,0};
 static void fill_image(void){
@@ -43,14 +43,14 @@ static void input_case(int plus,int minus,int shift,int ctrl,double expected){
 static float seen_time;static unsigned time_calls;static double car_clock=123.5;
 static void ABI fake_time(void*self,float dt){++time_calls;seen_time=dt;*(float*)((char*)self+0xc)+=dt;}
 static int test_input(void){
- fill_image();_putenv_s("BB_SCENE_OVERLAY","0");_putenv_s("BB_ENV_TIMELAPSE","");env_timelapse_install();scene_debug_install();assert(!env_hooks_ready&&!env_timelapse_enabled&&!allocations);entries_original();assert(!memcmp(image+0x75a00,time_sig,sizeof time_sig));
- _putenv_s("BB_ENV_TIMELAPSE","trace");env_timelapse_install();assert(!env_hooks_ready&&!allocations);entries_original();
- _putenv_s("BB_ENV_TIMELAPSE","1");image[env_hooks[5].offset]^=1;env_timelapse_install();assert(!env_timelapse_enabled&&!allocations);image[env_hooks[5].offset]^=1;entries_original();
+ fill_image();_putenv_s("DC_SCENE_OVERLAY","0");_putenv_s("DC_ENV_TIMELAPSE","");env_timelapse_install();scene_debug_install();assert(!env_hooks_ready&&!env_timelapse_enabled&&!allocations);entries_original();assert(!memcmp(image+0x75a00,time_sig,sizeof time_sig));
+ _putenv_s("DC_ENV_TIMELAPSE","trace");env_timelapse_install();assert(!env_hooks_ready&&!allocations);entries_original();
+ _putenv_s("DC_ENV_TIMELAPSE","1");image[env_hooks[5].offset]^=1;env_timelapse_install();assert(!env_timelapse_enabled&&!allocations);image[env_hooks[5].offset]^=1;entries_original();
  fail_alloc=3;env_timelapse_install();assert(!env_hooks_ready&&!env_timelapse_enabled&&frees==2);entries_original();slots_empty();
  allocations=frees=protections=fail_alloc=0;fail_protect=3;env_timelapse_install();assert(!env_hooks_ready&&!env_timelapse_enabled&&allocations==3&&frees==3);entries_original();slots_empty();
  allocations=frees=protections=fail_protect=0;env_timelapse_install();assert(env_hooks_ready&&!env_timelapse_enabled);image[0x75a00]^=1;scene_debug_install();assert(!env_hooks_ready&&!env_timelapse_enabled);entries_original();slots_empty();image[0x75a00]^=1;
  allocations=frees=protections=0;env_timelapse_install();assert(env_hooks_ready&&!env_timelapse_enabled);fail_alloc=allocations+1;scene_debug_install();assert(!env_hooks_ready&&!env_timelapse_enabled);entries_original();slots_empty();fail_alloc=0;
- allocations=frees=protections=0;_putenv_s("BB_ENV_TIMELAPSE_RATE","600junk");env_timelapse_install();assert(env_hooks_ready&&!env_timelapse_enabled&&env_hold_rate==500);scene_debug_install();assert(env_timelapse_enabled&&scene_time_original);
+ allocations=frees=protections=0;_putenv_s("DC_ENV_TIMELAPSE_RATE","600junk");env_timelapse_install();assert(env_hooks_ready&&!env_timelapse_enabled&&env_hold_rate==500);scene_debug_install();assert(env_timelapse_enabled&&scene_time_original);
  for(unsigned i=0;i<sizeof env_hooks/sizeof*env_hooks;i++){EnvHook*h=env_hooks+i;uintptr_t ptr=0;memcpy(&ptr,h->original,8);assert(ptr==(uintptr_t)h->code&&!memcmp(h->code,h->signature,h->size));assert(!memcmp(h->code+h->size,"\xff\x25\0\0\0\0",6));uintptr_t resume=0;memcpy(&resume,h->code+h->size+6,8);assert(resume==(uintptr_t)image+h->offset+h->size);MEMORY_BASIC_INFORMATION m;assert(VirtualQuery(h->code,&m,sizeof m)&&m.Protect==PAGE_EXECUTE_READ);}
  unsigned char physics_before[64];memcpy(physics_before,image+0x663040,64);
  env_hold_rate=600; /* Exercise an explicitly selected custom rate below. */
@@ -74,23 +74,23 @@ static int test_input(void){
    env_store_double(&env_cursor_bits,1000);scene_time_update(self,.01f);
    assert(time_calls==i+1&&fabsf(seen_time-.01f*display[i].rate/2)<.00001f&&car_clock==123.5);
    assert(runtime_scene_debug_time(&hour,&compression)&&fabsf(compression-display[i].rate)<.001f);
-   bbport_scene_compression_text(label,sizeof label,compression,1);assert(!strcmp(label,display[i].label));
+   dc_scene_compression_text(label,sizeof label,compression,1);assert(!strcmp(label,display[i].label));
  }
  /* A partial final reverse step reports the actual clamped delta, then zero. */
  plus_key=shift_key=ctrl_key=0;minus_key=1;env_store_double(&env_cursor_bits,.1);
  scene_time_update(self,.01f);assert(runtime_scene_debug_time(&hour,&compression)&&fabsf(compression+20)<.001f);
- bbport_scene_compression_text(label,sizeof label,compression,1);assert(!strcmp(label,"Time Compression: -20x"));
+ dc_scene_compression_text(label,sizeof label,compression,1);assert(!strcmp(label,"Time Compression: -20x"));
  scene_time_update(self,.01f);assert(runtime_scene_debug_time(&hour,&compression)&&compression==0);
- bbport_scene_compression_text(label,sizeof label,compression,1);assert(!strcmp(label,"Time Compression: 0x"));
+ dc_scene_compression_text(label,sizeof label,compression,1);assert(!strcmp(label,"Time Compression: 0x"));
  /* The published sample remains coherent if the next keyboard sample changes. */
  env_action=1;set_scale(1200);assert(runtime_scene_debug_time(&hour,&compression)&&compression==0);
  minus_key=0;scene_time_update(self,.01f);assert(runtime_scene_debug_time(&hour,&compression)&&compression==2);
- bbport_scene_compression_text(label,sizeof label,432000,1);assert(!strcmp(label,"Time Compression: 432000x"));
- bbport_scene_compression_text(label,sizeof label,NAN,1);assert(!strcmp(label,"Time Compression: --"));
- bbport_scene_compression_text(label,sizeof label,-INFINITY,1);assert(!strcmp(label,"Time Compression: --"));
- bbport_scene_compression_text(label,sizeof label,-1,0);assert(!strcmp(label,"Time Compression: --"));
- bbport_scene_compression_text(label,sizeof label,-1,1);assert(!strcmp(label,"Time Compression: -1x"));
- bbport_scene_compression_text(label,sizeof label,2,0);assert(!strcmp(label,"Time Compression: 2x"));
+ dc_scene_compression_text(label,sizeof label,432000,1);assert(!strcmp(label,"Time Compression: 432000x"));
+ dc_scene_compression_text(label,sizeof label,NAN,1);assert(!strcmp(label,"Time Compression: --"));
+ dc_scene_compression_text(label,sizeof label,-INFINITY,1);assert(!strcmp(label,"Time Compression: --"));
+ dc_scene_compression_text(label,sizeof label,-1,0);assert(!strcmp(label,"Time Compression: --"));
+ dc_scene_compression_text(label,sizeof label,-1,1);assert(!strcmp(label,"Time Compression: -1x"));
+ dc_scene_compression_text(label,sizeof label,2,0);assert(!strcmp(label,"Time Compression: 2x"));
  assert(!memcmp(physics_before,image+0x663040,64));
  env_timelapse_time_ready(0);entries_original();slots_empty();assert(!env_timelapse_enabled);
  puts("PASS: opt-in, complete startup rollback, RX gateways, keys/modifiers/focus/release/bounds/reset/invalid-dt, actual compression, physics entry unchanged");return 0;

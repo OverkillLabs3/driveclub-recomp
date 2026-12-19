@@ -1,7 +1,7 @@
 #ifndef CAMERA_HEAD_ANGULAR_TAPE_INCLUDED
 #define CAMERA_HEAD_ANGULAR_TAPE_INCLUDED
 /* Read-only optional diagnostic. No calls to live lookup/Euler outside original
- * helper. BB_CAMERA_HEAD_ANGULAR_TAPE must be absolute D: path. */
+ * helper. DC_CAMERA_HEAD_ANGULAR_TAPE must be absolute D: path. */
 typedef struct {unsigned char magic[8];uint32_t version,record_size,capacity,count,overflow,unpaired,invalid,skipped_depth;uint32_t reserved[6];} HATHeader;
 typedef struct {
  uint64_t sequence,wall_ms,camera,target;
@@ -264,7 +264,7 @@ static int hat_signatures(void){
  return runtime_image_size>0x27e94a0&&!memcmp(image+0xd19dec,pre,16)&&!memcmp(image+0xd19ed8,mid,17)&&!memcmp(image+0xd1a5a5,post,18)&&!memcmp(image+0xd19eb9,euler_call,5)&&!memcmp(image+0xd19ed3,target_call,5)&&hat_hash(image+0xd19dd0,2028)==UINT64_C(0x31c37121c2ca54b6);
 }
 static int hat_install(void){
- if(hat_installed)return 1;const char*init=camera_fix_getenv("BB_CAMERA_ANGULAR_INIT_SHARED_Q");if(!(init&&atoi(init)==1))return 0;
+ if(hat_installed)return 1;const char*init=camera_fix_getenv("DC_CAMERA_ANGULAR_INIT_SHARED_Q");if(!(init&&atoi(init)==1))return 0;
  if(!hat_signatures()){puts("HeadAngularTape: unsupported original helper; no observer installed");return 0;}
  unsigned char*c=VirtualAlloc(NULL,4096,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);if(!c)return 0;
  memcpy(c,image+0xd19dec,16);hat_jump(c+16,runtime_image_base+0xd19dfc);

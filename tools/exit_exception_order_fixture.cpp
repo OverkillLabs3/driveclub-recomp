@@ -17,7 +17,7 @@ struct Pool {
     }
 };
 static Pool& pool() { static Pool p;return p; }
-extern "C" void bbgpu_shutdown(void) {
+extern "C" void dcgpu_shutdown(void) {
     if (stopped) return;
     if (!pool_alive) {
         std::fputs("FAIL: presentation accessed a destroyed pool\n",stderr);
@@ -30,7 +30,7 @@ int main() {
     /* Match production: GPU fallback registered first, copy pool created later.
        Without the explicit shutdown in raise_exception(), reverse CRT order
        destroys the pool first. Preserve the original guest exception status 23. */
-    std::atexit(bbgpu_shutdown);
+    std::atexit(dcgpu_shutdown);
     (void)pool();
     test_guest_debug_exit();
     return 93;

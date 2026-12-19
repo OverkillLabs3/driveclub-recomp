@@ -225,7 +225,7 @@ static __attribute__((unused)) int rpkt_private_kernel(const RpkRecord*r,int64_t
  if(memcmp(left,r->left_before,64)||memcmp(right,r->right_before,64))return 0;memcpy(output,out,64);if(result)*result=value;return 1;
 }
 static int replay_packet_observer_install(void){
- const char*path=camera_fix_getenv("BB_REPLAY_PACKET_TAPE");if((!path||!*path)&&!rpq_enabled)return 0;
+ const char*path=camera_fix_getenv("DC_REPLAY_PACKET_TAPE");if((!path||!*path)&&!rpq_enabled)return 0;
  if(path&&*path){if(MultiByteToWideChar(CP_UTF8,0,path,-1,rpkt_path,4096)<=0)return 0;wchar_t absolute[4096];if(!GetFullPathNameW(rpkt_path,4096,absolute,NULL)||!((absolute[0]=='D'||absolute[0]=='d')&&absolute[1]==':'&&absolute[2]=='\\')){puts("ReplayPacket: diagnostic output must be on D:");return 0;}wcscpy(rpkt_path,absolute);}
  static const unsigned char expected[]={0x55,0x48,0x89,0xe5,0xc4,0xc1,0xfa,0x2a,0xc0,0xc4,0xe1,0xfa,0x2a,0xc9,0xc4,0xc1,0xfa,0x2a,0xd1};
  if(runtime_image_size<0x770de3||memcmp(image+0x770dd0,expected,sizeof expected)){puts("ReplayPacket: original770DD0 signature unavailable; no hook");return 0;}

@@ -77,7 +77,7 @@ camera preference derive it from their saved frame mode; existing preferences
 are retained.
 
 The runtime contract matches PR #187: camera_patch=0/1 in launcher.ini and
-BB_CAMERA_PATCH=0/1 for the game. That runtime implementation is now in main
+DC_CAMERA_PATCH=0/1 for the game. That runtime implementation is now in main
 through merged PR #187; this frontend configures it. Unsupported older runtimes
 show an unavailable control with an explanation.
 Selecting a profile does not install a runtime patch.
@@ -130,7 +130,7 @@ for completion.
 
 The WPF shell creates a unique manual-reset event named
 `Local\DriveClub.FirstFrame.<32 hex digits>` before starting the backend. Its name
-is passed through `BB_LAUNCH_READY_EVENT` only to the backend/game process tree.
+is passed through `DC_LAUNCH_READY_EVENT` only to the backend/game process tree.
 The backend returns the child PID. The normal runtime signals once after a
 successful real (not generated/reused) game presentation; no captures or GPU
 readbacks are involved. The launcher detects support from the runtime marker.

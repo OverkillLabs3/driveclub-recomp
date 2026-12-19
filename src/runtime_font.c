@@ -42,7 +42,7 @@ typedef struct { float baselineOffset, lineAdvance, decorationExtent; } Horizont
 typedef struct { float offsetX, offsetY, positionX, positionY; } Kerning;
 
 static Font *font_of(void *h) { Font *f=h; return f && f->valid ? f : NULL; }
-static float scale_for(const Font *f,float pixels) { return bb_scale(&f->info,pixels); }
+static float scale_for(const Font *f,float pixels) { return dc_scale(&f->info,pixels); }
 
 static ABI int32_t font_mem_init(void *mem,void *region,uint32_t size,const void *iface,void *mspace,void *destroy,void *ctx) {
     (void)region;(void)size;(void)iface;(void)mspace;(void)destroy;(void)ctx;
@@ -107,10 +107,10 @@ static ABI int32_t font_horizontal_layout(void *h,HorizontalLayout *out) {
     return FONT_OK;
 }
 static void glyph_metrics(Font *f,uint32_t code,float sx,float sy,GlyphMetrics *m,
-                          int *x0,int *y0,int *x1,int *y1,BBGlyphChoice *choice) {
-    BBGlyphChoice c=bb_glyph_choose(&f->info,code);
+                          int *x0,int *y0,int *x1,int *y1,DcGlyphChoice *choice) {
+    DcGlyphChoice c=dc_glyph_choose(&f->info,code);
     if (choice) *choice=c;
-    float xs=bb_scale(c.info,sx), ys=bb_scale(c.info,sy);
+    float xs=dc_scale(c.info,sx), ys=dc_scale(c.info,sy);
     int adv,lsb; stbtt_GetGlyphHMetrics(c.info,c.glyph,&adv,&lsb);
     stbtt_GetGlyphBitmapBox(c.info,c.glyph,xs,ys,x0,y0,x1,y1);
     memset(m,0,sizeof(*m));
@@ -141,7 +141,7 @@ static ABI int32_t font_render_glyph(void *h,uint32_t code,Surface *surf,float x
     if (!surf || !result) return FONT_ERR_PARAM;
     GlyphMetrics local; if (!metrics) metrics=&local;
     int x0,y0,x1,y1;
-    BBGlyphChoice choice;
+    DcGlyphChoice choice;
     glyph_metrics(f,code,f->rx,f->ry,metrics,&x0,&y0,&x1,&y1,&choice);
     int gw=x1-x0, gh=y1-y0, bpp=surf->pixelSizeByte;
     int dest_x=(int)floorf(x)+x0, dest_y=(int)floorf(y)+y0;
@@ -153,7 +153,7 @@ static ABI int32_t font_render_glyph(void *h,uint32_t code,Surface *surf,float x
         uint8_t *bitmap=malloc((size_t)gw*gh);
         if (!bitmap) return FONT_ERR_FATAL;
         stbtt_MakeGlyphBitmap(choice.info,bitmap,gw,gh,gw,
-                              bb_scale(choice.info,f->rx),bb_scale(choice.info,f->ry),choice.glyph);
+                              dc_scale(choice.info,f->rx),dc_scale(choice.info,f->ry),choice.glyph);
         int r0=dest_y>cy0?dest_y:cy0, r1=dest_y+gh<cy1?dest_y+gh:cy1;
         int c0=dest_x>cx0?dest_x:cx0, c1=dest_x+gw<cx1?dest_x+gw:cx1;
         ux=c0; uy=r0; uw=c1>c0?c1-c0:0; uh=r1>r0?r1-r0:0;

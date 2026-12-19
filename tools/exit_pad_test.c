@@ -9,12 +9,12 @@ uintptr_t runtime_image_base;
 uint64_t runtime_image_size;
 const char *runtime_file_user_dir(void) { return "out/exit-pad-test-user"; }
 static int test_overlay_captures;
-int bbgpu_overlay_captures_input(void) { return test_overlay_captures; }
+int dcgpu_overlay_captures_input(void) { return test_overlay_captures; }
 int runtime_memory_is_mapped(uintptr_t a, uint64_t s) { (void)a; (void)s; return 0; }
-void bbgpu_reflex_pre_input_sample(void) {}
-void bbgpu_reflex_on_input_sampled(void) {}
-void bbgpu_overlay_note(const char *s) { (void)s; }
-void bbgpu_mouse_stick_capture(int c) { (void)c; }
+void dcgpu_reflex_pre_input_sample(void) {}
+void dcgpu_reflex_on_input_sampled(void) {}
+void dcgpu_overlay_note(const char *s) { (void)s; }
+void dcgpu_mouse_stick_capture(int c) { (void)c; }
 static uint32_t test_confirm=0x4000;
 static char sampled_confirm[48],sampled_back[48];
 uint32_t runtime_exit_confirm_button(void) { return test_confirm; }
@@ -24,7 +24,7 @@ uintptr_t runtime_lookup(const RuntimeExport *e,size_t n,const char *name) {
     (void)e;(void)n;(void)name;assert(!"unexpected runtime export lookup");return 0;
 }
 void runtime_exit_tick(void) { assert(!"this test calls the sampler, not the guest read service"); }
-int bbgpu_exit_dialog_available(void) { return 1; }
+int dcgpu_exit_dialog_available(void) { return 1; }
 int runtime_exit_pad(uint32_t b,int x,int y,int n,int a,int p,int d,const char *c,const char *r) {
     (void)b;(void)x;(void)y;(void)n;(void)a;(void)p;(void)d;
     snprintf(sampled_confirm,sizeof(sampled_confirm),"%s",c);

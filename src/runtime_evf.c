@@ -1,4 +1,4 @@
-/* sceKernel*EventFlag: a port of shadPS4's event_flag.cpp (GPL-2.0-or-later) to C and pthreads.
+/* sceKernel*EventFlag: a port of the original event_flag.cpp (GPL-2.0-or-later) to C and pthreads.
  *
  * Semantics follow the console, not a convenient approximation:
  *  - the handle is a pointer to the flag and is written through the first argument;

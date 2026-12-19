@@ -3,7 +3,7 @@
  * Existing angular path remains entirely unchanged, including authored90zero.
  * Source inputs are the already-executed SDK getter observations, NOT raw10 or
  * position20 substitutes. Latest VRR mean is not asserted native16-substepmean.
- * BB_REPLAY_LINEAR_NATIVE_Q=1. PacketQ source variant: unavailable/multiQ skip explicitly.
+ * DC_REPLAY_LINEAR_NATIVE_Q=1. PacketQ source variant: unavailable/multiQ skip explicitly.
  */
 #define RLQ_Q_US INT64_C(33333)
 #define RLQ_CAPACITY 32
@@ -20,7 +20,7 @@ static RlqState rlq_states[RLQ_CAPACITY];static SRWLOCK rlq_lock=SRWLOCK_INIT;
 static _Thread_local RlqCall rlq_call;
 static __attribute__((used)) uintptr_t rlq_original_entry,rlq_original_exit;
 static int rlq_finite(const void*p,unsigned n){for(unsigned i=0;i<n;++i){float f;memcpy(&f,(const char*)p+4*i,4);if(!isfinite(f))return 0;}return 1;}
-static int replay_linear_q_requested(void){const char*p=camera_fix_getenv("BB_REPLAY_LINEAR_NATIVE_Q");return p&&!strcmp(p,"1");}
+static int replay_linear_q_requested(void){const char*p=camera_fix_getenv("DC_REPLAY_LINEAR_NATIVE_Q");return p&&!strcmp(p,"1");}
 static void replay_linear_q_discontinuity(void){lsq_runtime_forget(0,0);AcquireSRWLockExclusive(&rlq_lock);memset(rlq_states,0,sizeof rlq_states);ReleaseSRWLockExclusive(&rlq_lock);}
 static uintptr_t rlq_body_state(uintptr_t vehicle){uintptr_t manager=0,owner=0,body=0;uint32_t handle=0;
  if(!camera_pose_read(vehicle+0x70,&manager,8)||!camera_pose_read(vehicle+0x18,&handle,4))return 0;

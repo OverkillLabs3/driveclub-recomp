@@ -11,7 +11,7 @@ static _Thread_local unsigned hpr_group_head_depth;
 static _Thread_local uint64_t hpr_group_serial;
 static _Thread_local HprGroupInputs hpr_group_inputs;
 static __attribute__((used))void hpr_group_bind_epoch_provider(HprGroupEpochProvider provider){hpr_group_epoch_provider=provider;}
-static int hpr_group_requested(void){const char*camera=camera_fix_getenv("BB_CAMERA_PATCH"),*group=camera_fix_getenv("BB_CAMERA_HEAD_GROUP");return camera&&!strcmp(camera,"1")&&group&&!strcmp(group,"1");}
+static int hpr_group_requested(void){const char*camera=camera_fix_getenv("DC_CAMERA_PATCH"),*group=camera_fix_getenv("DC_CAMERA_HEAD_GROUP");return camera&&!strcmp(camera,"1")&&group&&!strcmp(group,"1");}
 static void hpr_group_head_before(const HKTRecord*r){
  if(!hpr_group_enabled)return;hpr_group_inputs.head_valid=0;hpr_group_inputs.ready=0;hpr_group_inputs.consumed=0;
  uint64_t serial=++hpr_group_serial,epoch=hpr_group_epoch_provider?hpr_group_epoch_provider((uintptr_t)r->actor):0;

@@ -80,5 +80,4 @@ static HSCResult hsc_update(HSCState*s,const HSCContext*c,void*self,float dt,HSC
  }else{s->expected_count=0;s->credit_us=0;r.status=HSC_NATIVE;}
  _mm_setcsr(native_csr);return r;
 }
-static __attribute__((unused)) int hsc_requested(void){const char*p=camera_fix_getenv("BB_CAMERA_HEAD_SNAP_COUNTER");return p&&!strcmp(p,"1");}
 #endif

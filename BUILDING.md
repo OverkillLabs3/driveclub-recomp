@@ -16,11 +16,11 @@ Install MSYS2 and, from the CLANG64 shell, the build packages once:
     bash build.sh
 
 This produces `out/DriveClubGame.exe` without diagnostic capture/profiling code.
-For a separate diagnostic executable, use `BB_DIAGNOSTICS=ON bash build.sh`; see
+For a separate diagnostic executable, use `DC_DIAGNOSTICS=ON bash build.sh`; see
 [Runtime diagnostics builds](docs/runtime-diagnostics.md).
 
 For the optional Streamline path used by MFG Unlocker on RTX 20 and 30, build
-with `BB_STREAMLINE_SDK=<unpacked Streamline SDK directory> bash build.sh`.
+with `DC_STREAMLINE_SDK=<unpacked Streamline SDK directory> bash build.sh`.
 The path uses the headers from [Streamline 2.14.16](https://github.com/NVIDIA-RTX/Streamline/releases/tag/v2.14.16)
 and loads the runtime only when an MFG Unlocker mode is selected.
 
@@ -50,7 +50,7 @@ in [Game runtime](#game-runtime).
 `src/runtime_font_fallback.inc` resolves a glyph missing from the game's primary font against a
 shared CJK face. The face is loaded once, on the first missing glyph, from the first of:
 
-1. `BB_FONT_CJK_FALLBACK` — an absolute host path or a `/app0/...` guest path; `0` or `off`
+1. `DC_FONT_CJK_FALLBACK` — an absolute host path or a `/app0/...` guest path; `0` or `off`
    disables the fallback.
 2. `/app0/newui/fonts/tradchinese-dfheistdw7-gb.ttf` and the other CJK faces in `newui/fonts`,
    resolved through the game's path translator (so a `mods/` copy is picked up).
@@ -61,7 +61,7 @@ Run the regression test from the repository root (no game files needed):
 
     cc -O2 -pthread -I. -Isrc tools/font_cjk_fallback_test.c -lm -o out/font_cjk_fallback_test
     out/font_cjk_fallback_test
-    BB_TEST_CJK_FONT=/path/to/a-cjk.ttf out/font_cjk_fallback_test
+    DC_TEST_CJK_FONT=/path/to/a-cjk.ttf out/font_cjk_fallback_test
 
 ## macOS (Apple silicon, work in progress)
 
@@ -75,7 +75,7 @@ plus Rosetta 2 (`softwareupdate --install-rosetta`).
     bash packaging/macos/fetch-deps.sh   # x86_64 dependencies into out/deps-macos, once
     bash build-macos.sh
 
-This produces `out/driveclub-probe`, `out/gpu/libbbgpu.dylib`, `out/driveclub-prepare`,
+This produces `out/driveclub-probe`, `out/gpu/libdcgpu.dylib`, `out/driveclub-prepare`,
 `out/driveclub-launcher`, and `out/libMoltenVK.dylib` with its `out/MoltenVK_icd.json` (the video
 core points the Vulkan loader at the executable's folder on macOS). Check Vulkan with
 `out/driveclub-probe --vulkan-only` (set `VK_DRIVER_FILES=out/MoltenVK_icd.json` for this test).
@@ -97,7 +97,7 @@ What differs from Linux (`src/compat_macos.h`, force-included into the runtime):
 - **Signals.** Protection faults on mapped pages arrive as `SIGBUS`; registers come from
   `uc_mcontext->__ss`.
 - **The main thread.** Cocoa works on the first thread only: `main` runs the runtime on a second
-  thread and keeps the first for the GPU library's window and event loop (`bb_mac_main`).
+  thread and keeps the first for the GPU library's window and event loop (`dc_mac_main`).
 - epoll is epoll-shim (over kqueue); thread affinity is quality of service.
 
 What differs in the video core, chosen from what the device reports rather than by platform:
@@ -119,14 +119,14 @@ The Linux support comes from the upstream ARM Linux branch
 ([seregasmith/ARM_linux_driveclub-recomp](https://github.com/seregasmith/ARM_linux_driveclub-recomp),
 branch `arm_linux`), which runs the game natively on ARM64 through FEXCore. On x86_64 the game's
 code runs on the host CPU: `src/guest_cpu.h` resolves to plain calls in `src/runtime_cpu.c`, and
-no FEX library is built. CMake builds `libbbgpu.so`; the loader/HLE runtime is compiled from
+no FEX library is built. CMake builds `libdcgpu.so`; the loader/HLE runtime is compiled from
 `src/` (`src/compat_win.c` is Windows-only). The Win32/WPF launcher is not part of the Linux
-build; `driveclub-prepare` (from `tools/prepare_cli.cpp`, using the portable
+build; `driveclub-prepare` (from `launcher/linux/prepare_cli.cpp`, using the portable
 `launcher/prepare.cpp`) prepares the game dumps, and the AppImage's `AppRun` starts the runtime
 with the prepared files.
 
 On aarch64 (ARM64 handhelds and boards: Snapdragon devices on SteamOS ARM, Armada OS and the like)
-the game's x86-64 code runs in FEXCore's JIT, linked into `out/fex/libbbcpu.so` from `cpu/` and
+the game's x86-64 code runs in FEXCore's JIT, linked into `out/fex/libdccpu.so` from `cpu/` and
 the `third_party/FEX` submodule (`git submodule update --init --recursive third_party/FEX`);
 the runtime, the GPU library and Vulkan stay native. `build-linux.sh` does this by itself on an
 aarch64 machine. On both architectures it also builds `out/driveclub-cpu-selftest`, which checks
@@ -134,7 +134,7 @@ the guest CPU's crossings without the game (shipped in the aarch64 AppImage as
 `AppRun --cpu-selftest`). FEX needs Clang (`FEX_CC`/`FEX_CXX`, default
 `clang`/`clang++`) and uses the fmt it ships with.
 
-Cross-compiling for aarch64 on an x86_64 machine works with `BB_ARCH=aarch64`, `CC`/`CXX` for the
+Cross-compiling for aarch64 on an x86_64 machine works with `DC_ARCH=aarch64`, `CC`/`CXX` for the
 target (e.g. wrappers around `clang --target=aarch64-linux-gnu -fuse-ld=lld`), a
 `CMAKE_TOOLCHAIN_FILE` for the CMake parts (with `llvm-ar`/`llvm-ranlib` as `CMAKE_AR`,
 `CMAKE_<LANG>_COMPILER_AR` and `CMAKE_RANLIB`, and `CMAKE_CXX_SCAN_FOR_MODULES=OFF`) and
@@ -171,7 +171,7 @@ whatever `pkg-config` and the CMake package registry find.
 
     bash build-linux.sh
 
-This produces `out/driveclub-probe`, `out/gpu/libbbgpu.so`, `out/driveclub-prepare` and
+This produces `out/driveclub-probe`, `out/gpu/libdcgpu.so`, `out/driveclub-prepare` and
 `out/driveclub-launcher`. The launcher is the native Linux equivalent of the Windows launcher
 (SDL3 + the ImGui already in `gpu/third_party`): it picks the game folders, edits the recomp
 settings and patches, prepares the game and starts it. For the AppImage it is the default
@@ -187,21 +187,21 @@ the working directory):
       --patches data/prep/patches.bin --app0 /path/to/update --app0-base /path/to/base \
       --user data/user --mods data/mods --stub-unresolved --timeout 0
 
-The launcher writes the runtime's `BB_*` environment variables (and `camera.ini`,
+The launcher writes the runtime's `DC_*` environment variables (and `camera.ini`,
 `picture.ini`, `driveclub.ini`, `patches_enabled.txt`) from its settings and saves them in
 `DRIVECLUB_DATA_DIR` (the AppImage uses `data/` beside itself when that folder is writable,
 otherwise `~/.local/share/driveclub-recomp`); they are the same options documented in the
 README.
-`BB_RESTART_COMMAND` lets the in-game settings restart the runtime (the AppImage sets it to
+`DC_RESTART_COMMAND` lets the in-game settings restart the runtime (the AppImage sets it to
 the AppImage itself with `--play`).
 
 #### DLSS
 
 DLSS and DLSS Frame Generation need the DLSS bridge and NVIDIA's NGX libraries next to
-`libbbgpu.so`. With a checkout of the [NVIDIA DLSS SDK](https://github.com/NVIDIA/DLSS)
-(only `include/` and `lib/Linux_x86_64` are used), point `BB_DLSS_SDK` at it:
+`libdcgpu.so`. With a checkout of the [NVIDIA DLSS SDK](https://github.com/NVIDIA/DLSS)
+(only `include/` and `lib/Linux_x86_64` are used), point `DC_DLSS_SDK` at it:
 
-    BB_DLSS_SDK=/path/to/DLSS bash build-linux.sh
+    DC_DLSS_SDK=/path/to/DLSS bash build-linux.sh
 
 This also builds `out/gpu/libdriveclub_dlss.so` (from `gpu/dlss_bridge`) and copies
 `libnvidia-ngx-dlss.so.*` and `libnvidia-ngx-dlssg.so.*` from the SDK beside it; the AppImage
@@ -244,22 +244,34 @@ smoke-tests it (`--version`, `--selftest`, `--help`, and on aarch64 `--cpu-selft
 unresolved shared libraries,
 and uploads it as an artifact.
 
+## Graphics driver switches
+
+The game picks these per driver by itself. Set them in the environment of `DriveClub.exe --play` only to compare or work around a driver bug.
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `DC_RELAXED_FLOAT` | on for AMD's Windows driver | Pixel shaders skip the strict denormal and signed zero/inf/nan modes; `0` keeps them, `1` forces them off. |
+| `DC_OVER_BUDGET` | off on AMD's Windows driver | `1` lets a memory allocation go past the VRAM budget; by default it goes to system memory, which avoids driver stalls and a GPU reset. |
+| `DC_LOOP_CAP` | 4096 | A pixel shader loop stops after this many rounds so a runaway loop cannot hang the GPU; `0` removes the limit. |
+| `DC_BARRIER_MERGE` | on | Merges adjacent identical image barriers into one; `0` turns it off. |
+| `DC_SPARSE_ALIASED` | on for AMD | Aliased sparse binding for the buffer arenas; `0` / `1` forces it. |
+
 ## Finding a stall
 
 These switches show where the frame time goes. They are off unless set, and cost nothing when off. Set them
-in the environment of `DriveClub.exe --play`; with `BB_BENCHMARK` (see the README) the race is the same every
+in the environment of `DriveClub.exe --play`; with `DC_BENCHMARK` (see the README) the race is the same every
 time.
 
-- `BB_FRAME_STATS=1`: every 5 seconds the log gets the flip rate and frame-time spread, where the GPU command
+- `DC_FRAME_STATS=1`: every 5 seconds the log gets the flip rate and frame-time spread, where the GPU command
   thread waited, the guest reads of GPU-written data (offloaded, early copies made and used), the faults
   emulated and declined, and the label waits.
-- `BB_FRAME_LOG=<file>`: one line per flip, the wall-clock time and the interval since the previous flip (ms).
+- `DC_FRAME_LOG=<file>`: one line per flip, the wall-clock time and the interval since the previous flip (ms).
   For the 1% and 0.1% lows and the spikes.
-- `BB_FRAME_TRACE=<file>`: one line per flip with where that frame's time went. The columns are named in the
+- `DC_FRAME_TRACE=<file>`: one line per flip with where that frame's time went. The columns are named in the
   first line: the PrepareFrame and frames-ahead waits, GPU thread idle time, the submission lock, read faults
   (count, total, the worst thread), write faults, the present, shader compiles, texture evictions, uploads and
   draws.
-- `BB_READBACK_LOG=<file>`: one line per guest read that downloads GPU-written data: the faulting instruction
+- `DC_READBACK_LOG=<file>`: one line per guest read that downloads GPU-written data: the faulting instruction
   and address, how long the read waited for the GPU thread, for the submission that wrote the data and for
   the copy, and the shader or copy that wrote it.
 
@@ -302,6 +314,6 @@ validates the generated SPIR-V. These checks require no game files or captured r
 
 ## Faster release build (profile-guided)
 
-The player release is built with link-time optimization and a recorded profile (`pgo/default.profdata`): `packaging/package.sh` does this by itself when the profile is there. To build it by hand: `BB_PGO=use BB_LTO=ON bash build.sh`. The default `bash build.sh` stays the quick build.
+The player release is built with link-time optimization and a recorded profile (`pgo/default.profdata`): `packaging/package.sh` does this by itself when the profile is there. To build it by hand: `DC_PGO=use DC_LTO=ON bash build.sh`. The default `bash build.sh` stays the quick build.
 
-To record a new profile after the code has changed a lot: build with `BB_PGO=generate BB_LTO=ON`, run the game's benchmark and a race or two with your usual settings (the profile is written every 30 seconds into `pgo/`), then merge the `.profraw` files with `llvm-profdata merge -output=pgo/default.profdata pgo/*.profraw`.
+To record a new profile after the code has changed a lot: build with `DC_PGO=generate DC_LTO=ON`, run the game's benchmark and a race or two with your usual settings (the profile is written every 30 seconds into `pgo/`), then merge the `.profraw` files with `llvm-profdata merge -output=pgo/default.profdata pgo/*.profraw`.

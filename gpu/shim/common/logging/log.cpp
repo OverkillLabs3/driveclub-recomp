@@ -1,5 +1,5 @@
-#include "../../bbport_diagnostics.h"
-// bbport: see log.h.
+#include "../../diagnostics.h"
+// see log.h.
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -13,7 +13,7 @@
 namespace Common::Log {
 static Level threshold() {
     static const Level level = [] {
-        const char* v = BB_DIAGNOSTIC_ENV("BB_GPU_LOG");
+        const char* v = DC_DIAGNOSTIC_ENV("DC_GPU_LOG");
         if (!v) return Level::warn;
         static const char* names[] = {"trace", "debug", "info", "warning", "error", "critical"};
         for (int i = 0; i < 6; ++i)
@@ -22,10 +22,10 @@ static Level threshold() {
     }();
     return level;
 }
-// BB_GPU_LOG_ONLY=Lib.Np,Lib.Net: debug and trace lines of just these classes (diagnostics builds).
+// DC_GPU_LOG_ONLY=Lib.Np,Lib.Net: debug and trace lines of just these classes (diagnostics builds).
 static bool classEnabled(std::string_view log_class) {
     static const std::string list = [] {
-        const char* v = BB_DIAGNOSTIC_ENV("BB_GPU_LOG_ONLY");
+        const char* v = DC_DIAGNOSTIC_ENV("DC_GPU_LOG_ONLY");
         return std::string(v ? v : "");
     }();
     size_t pos = 0;
@@ -49,7 +49,7 @@ void Write(std::string_view log_class, Level level, const char* file, int line, 
     const char* base = std::strrchr(file, '/');
     std::scoped_lock lock{mutex};
     char clock[16] = "";
-    if constexpr (BB_DIAGNOSTICS) { // wall clock, to line the log up with another process
+    if constexpr (DC_DIAGNOSTICS) { // wall clock, to line the log up with another process
         const auto now = std::chrono::system_clock::now();
         const std::time_t t = std::chrono::system_clock::to_time_t(now);
         std::tm tm_local{};

@@ -1,5 +1,5 @@
 /* 1.28 resource manager: the entry of +0x77e7b0 without its deadlock (#185: the car select froze while scrolling
- * through cars, the music played on). BB_RESOURCE_ENTRY_FIX=0 disables it.
+ * through cars, the music played on). DC_RESOURCE_ENTRY_FIX=0 disables it.
  *
  * The manager (the object at +0x274b110) lets one thread at a time work inside it: +0x104 counts the entries, +0x108
  * is the thread inside, +0x100 the state (0 idle, 1 cleanup pending, 2/3 the same with a thread inside, 4 cleanup
@@ -74,7 +74,7 @@ static ABI void resource_enter(unsigned char *m) {
     }
 }
 static void resource_entry_install(void) {
-    const char *enabled=getenv("BB_RESOURCE_ENTRY_FIX");
+    const char *enabled=getenv("DC_RESOURCE_ENTRY_FIX");
     if (enabled && atoi(enabled)==0) return;
     /* +0x77e7d5..+0x77e8ce: lea rbx,[r13+0x100], then the game's entry up to the store of the owner */
     static const unsigned char expected[]={

@@ -60,7 +60,7 @@ static __attribute__((unused)) int rpq_target_at_native_Q(uintptr_t actor,uintpt
  out->valid=1;out->mode=mode;out->actor=actor;out->provider=owner->provider;out->reader=owner->reader;out->nativeQ=Q;out->query=result.mapped_query;out->t0=source->t0;out->t1=source->t1;out->source_nativeT=source->time_before;out->source_raw_dt=source->clock_dt_before;nqpc_key(source,&out->source_K);out->source_sequence=source->sequence;out->generation=result.cache_generation;ReleaseSRWLockExclusive(&rpq_lock);return 1;
 }
 
-static int rpq_runtime_install(void){const char*p=camera_fix_getenv("BB_NATIVE_PACKET_CACHE");if(!p||strcmp(p,"1"))return 0;rpq_enabled=1;
- const char*path=camera_fix_getenv("BB_REPLAY_PACKET_CONTEXT_TAPE");if(path&&*path){wchar_t temp[4096],full[4096];if(MultiByteToWideChar(CP_UTF8,0,path,-1,temp,4096)>0&&GetFullPathNameW(temp,4096,full,NULL)&&((full[0]=='D'||full[0]=='d')&&full[1]==':'&&full[2]=='\\'))wcscpy(rpq_context_path,full);else puts("NativePacketCache: context tape unavailable (requires absolute D: path)");}
+static int rpq_runtime_install(void){const char*p=camera_fix_getenv("DC_NATIVE_PACKET_CACHE");if(!p||strcmp(p,"1"))return 0;rpq_enabled=1;
+ const char*path=camera_fix_getenv("DC_REPLAY_PACKET_CONTEXT_TAPE");if(path&&*path){wchar_t temp[4096],full[4096];if(MultiByteToWideChar(CP_UTF8,0,path,-1,temp,4096)>0&&GetFullPathNameW(temp,4096,full,NULL)&&((full[0]=='D'||full[0]=='d')&&full[1]==':'&&full[2]=='\\'))wcscpy(rpq_context_path,full);else puts("NativePacketCache: context tape unavailable (requires absolute D: path)");}
  puts("NativePacketCache: passive immutable packets + original private evaluator; no RT writes; offgrid waits for verified lifecycle+clock contract");return 1;
 }

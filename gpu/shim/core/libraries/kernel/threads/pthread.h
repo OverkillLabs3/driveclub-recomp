@@ -1,4 +1,4 @@
-// bbport co-op: the pthread calls the NP libraries make (NpCommon threads, mutexes and
+// the pthread calls the NP libraries make (NpCommon threads, mutexes and
 // condition variables). Threads are real guest threads from the C runtime, because the
 // matching and signaling threads call the game's callbacks; mutexes and condition variables
 // are only used by the host code here, so they are plain host objects.
@@ -7,18 +7,18 @@
 
 namespace Libraries::Kernel {
 
-struct BbNetMutex;
-struct BbNetMutexAttr;
-struct BbNetCond;
-struct BbNetCondAttr;
-struct BbNetThreadAttr;
+struct DcNetMutex;
+struct DcNetMutexAttr;
+struct DcNetCond;
+struct DcNetCondAttr;
+struct DcNetThreadAttr;
 
 using PthreadT = void*; // the runtime's guest thread handle
-using PthreadMutexT = BbNetMutex*;
-using PthreadMutexAttrT = BbNetMutexAttr*;
-using PthreadCondT = BbNetCond*;
-using PthreadCondAttrT = BbNetCondAttr*;
-using PthreadAttrT = BbNetThreadAttr*;
+using PthreadMutexT = DcNetMutex*;
+using PthreadMutexAttrT = DcNetMutexAttr*;
+using PthreadCondT = DcNetCond*;
+using PthreadCondAttrT = DcNetCondAttr*;
+using PthreadAttrT = DcNetThreadAttr*;
 using PthreadEntryFunc = void* PS4_SYSV_ABI (*)(void*);
 
 enum class PthreadMutexType : u32 { ErrorCheck = 1, Recursive = 2, Normal = 3, AdaptiveNp = 4 };
@@ -31,7 +31,7 @@ constexpr int ORBIS_KERNEL_PRIO_FIFO_DEFAULT = 700;
 constexpr int ORBIS_KERNEL_PRIO_FIFO_HIGHEST = 256;
 constexpr int ORBIS_KERNEL_PRIO_FIFO_LOWEST = 767;
 
-// All return 0 or a POSIX errno value, as shadPS4's posix_* functions do.
+// All return 0 or a POSIX errno value, as the original posix_* functions do.
 int posix_pthread_mutexattr_init(PthreadMutexAttrT* attr);
 int posix_pthread_mutexattr_settype(PthreadMutexAttrT* attr, PthreadMutexType type);
 int posix_pthread_mutexattr_destroy(PthreadMutexAttrT* attr);

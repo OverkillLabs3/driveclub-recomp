@@ -1,4 +1,4 @@
-#include "../gpu/shim/bbport_motion_blur.h"
+#include "../gpu/shim/motion_blur.h"
 #include <algorithm>
 #include <cassert>
 #include <cstdio>

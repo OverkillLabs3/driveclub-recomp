@@ -124,7 +124,7 @@ def check_rejected_mutations(assembly):
 
 def test(args, out):
     root = args.source_root.resolve()
-    source_path = root / 'gpu/shadps4/shader_recompiler/backend/spirv/emit_spirv_image.cpp'
+    source_path = root / 'gpu/renderer/shader_recompiler/backend/spirv/emit_spirv_image.cpp'
     source = source_path.read_text(encoding='utf-8')
     fixture = Path(__file__).with_name('repeat_sampling_fixture.cpp').read_text(encoding='utf-8')
     assert fixture.count('// PRODUCTION_FUNCTION') == 1

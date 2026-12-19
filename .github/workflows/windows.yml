@@ -1,0 +1,78 @@
+name: Build Windows runtime
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/windows.yml'
+      - 'build.sh'
+      - 'msys2-env.sh'
+      - 'cpu/**'
+      - 'gpu/**'
+      - 'launcher/prepare.*'
+      - 'src/**'
+      - 'third_party/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DC_LTO: 'OFF'
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the MSYS2 CLANG64 toolchain
+        id: msys2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: CLANG64
+          update: false
+          install: >-
+            mingw-w64-clang-x86_64-clang
+            mingw-w64-clang-x86_64-cmake
+            mingw-w64-clang-x86_64-ninja
+            mingw-w64-clang-x86_64-pkgconf
+            mingw-w64-clang-x86_64-vulkan-headers
+            mingw-w64-clang-x86_64-vulkan-loader
+            mingw-w64-clang-x86_64-vulkan-memory-allocator
+            mingw-w64-clang-x86_64-fmt
+            mingw-w64-clang-x86_64-boost
+            mingw-w64-clang-x86_64-robin-map
+            mingw-w64-clang-x86_64-xxhash
+            mingw-w64-clang-x86_64-sdl3
+            mingw-w64-clang-x86_64-zydis
+            mingw-w64-clang-x86_64-ffmpeg
+            mingw-w64-clang-x86_64-protobuf
+            mingw-w64-clang-x86_64-nlohmann-json
+            mingw-w64-clang-x86_64-openssl
+            mingw-w64-clang-x86_64-zlib
+            mingw-w64-clang-x86_64-miniupnpc
+
+      - name: Build the runtime
+        shell: msys2 {0}
+        run: |
+          export MSYS2_ROOT="$(cygpath -u '${{ steps.msys2.outputs.msys2-location }}')"
+          bash build.sh
+
+      - name: Build the diagnostics runtime
+        shell: msys2 {0}
+        run: |
+          export MSYS2_ROOT="$(cygpath -u '${{ steps.msys2.outputs.msys2-location }}')"
+          DC_DIAGNOSTICS=ON bash build.sh
+
+      - name: Build log on failure
+        if: failure()
+        shell: msys2 {0}
+        run: |
+          for log in out/gpu-build.log out/gpu-diagnostics-build.log; do
+            [ -f "$log" ] && { echo "--- $log ---"; grep -E 'error|FAILED' "$log" | head -40; }
+          done

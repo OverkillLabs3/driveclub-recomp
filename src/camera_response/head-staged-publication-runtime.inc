@@ -20,7 +20,7 @@ static uint64_t htp_source_epoch(uintptr_t actor){(void)actor;
  uint64_t e=(uint64_t)InterlockedCompareExchange64(&htp_epoch,0,0);
  return InterlockedCompareExchange(&htp_reset_active,0,0)?0:e;
 }
-static int htp_requested(void){const char*p=camera_fix_getenv("BB_CAMERA_TEMPORAL_GROUP_WRITE");return !htp_poison&&p&&!strcmp(p,"1")&&htp_producer&&htp_accessor&&(htp_proof&7)==7;}
+static int htp_requested(void){const char*p=camera_fix_getenv("DC_CAMERA_TEMPORAL_GROUP_WRITE");return !htp_poison&&p&&!strcmp(p,"1")&&htp_producer&&htp_accessor&&(htp_proof&7)==7;}
 static __attribute__((unused)) int htp_register_producer(HtpProducer f,HtpForget forget,HtpAccessor access,void*context,unsigned proof){
  if(htp_installed||!f||!forget||!access||(proof&7)!=7)return 0;
  AcquireSRWLockExclusive(&htp_epoch_lock);htp_producer=f;htp_forget=forget;htp_accessor=access;htp_context=context;htp_proof=proof;ReleaseSRWLockExclusive(&htp_epoch_lock);return 1;

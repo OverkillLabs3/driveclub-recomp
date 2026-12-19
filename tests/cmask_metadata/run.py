@@ -23,7 +23,7 @@ def main():
     exe = output / ("test_metadata.exe" if os.name == "nt" else "test_metadata")
     subprocess.run(
         [args.cxx, "-std=c++20", "-O2", "-Wall", "-Wextra", "-Werror",
-         "-Wno-unused-parameter", "-pthread", "-I" + str(root / "gpu/shadps4"),
+         "-Wno-unused-parameter", "-pthread", "-I" + str(root / "gpu/renderer"),
          str(source / "test_metadata.cpp"), "-o", str(exe)],
         check=True,
     )

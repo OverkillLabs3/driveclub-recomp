@@ -29,7 +29,7 @@ then press PLAY. The launcher covers the recomp's settings:
 PLAY prepares the game files and starts the runtime. SAVE keeps the settings for next time;
 they are also written to launcher.ini and launch.env in the data folder (see below), so a
 runtime restart (for example after changing the resolution in the game) keeps them. The
-settings map to the runtime's BB_* environment variables and to camera.ini, picture.ini,
+settings map to the runtime's DC_* environment variables and to camera.ini, picture.ini,
 driveclub.ini and patches_enabled.txt.
 
 The first start asks for the two game folders. You can also save the folders without a
@@ -76,7 +76,7 @@ Environment
       AppImage when writable, otherwise ~/.local/share/driveclub-recomp.
   DRIVECLUB_PORTABLE=1
       Use data/ next to the AppImage when no data folder has been selected.
-  BB_*
+  DC_*
       Runtime options; the launcher writes the ones it manages. See the project README for
       the full list, including diagnostic and troubleshooting options.
 

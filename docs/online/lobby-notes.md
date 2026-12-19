@@ -66,11 +66,11 @@ Lobby dictionaries returned from calls are checked for `id` (string), `lobbyType
   change it either. State 0xb (guest 0x8006331f1) is set after a successful `getVersion`, not on an
   error; the re-login path at 0x800633bf7 runs while that state holds.
 - `/egs/messaging` is not a persistent stream: with streaming the game restarts the request after
-  each piece of data. Streaming stays available behind `BB_COOP_STREAM=1`.
+  each piece of data. Streaming stays available behind `DC_COOP_STREAM=1`.
 
 ## Fixed: the 30 s disconnect
 
-Found with BB_GUEST_TRACE: guest 0x8006254ba compares the time since the last EGS activity with the
+Found with DC_GUEST_TRACE: guest 0x8006254ba compares the time since the last EGS activity with the
 TSS value `egs_timeout` (seconds, default 30) and on expiry logs "EGS Connection Timed Out" and resets
 the session (0x8006254f9), which logs in again. `egs_timeout 3600` in override-0.tss ends the cycle.
 Cleaner would be the server sending whatever the game counts as activity (probably `<p>` pings on
@@ -92,7 +92,7 @@ alert callback (vtable 0x8015c0150: 0x80024b750, 0x80024b850), the joinWithAccou
   configurationService.getGlobalGameConfiguration are answered now; still missing are
   transactionService.newTransaction, accountService.quickSearch, profileService.getFame,
   statsService.getAccountStats, objectiveService.getPlayerAccoladeProgress.
-- BB_GUEST_SAMPLE during "Joining lobby" shows the EGS messaging action (0x80062eef0, 0x80062fa40)
+- DC_GUEST_SAMPLE during "Joining lobby" shows the EGS messaging action (0x80062eef0, 0x80062fa40)
   busier and two worker loops (0x800103770, 0x800103c80, ghost data) that are not join logic.
 - Guess to check next: the invitee waits for a pushed message (LobbyCallbackMessage or
   SessionCallbackMessage) that on the real servers followed from something the host did.

@@ -93,7 +93,7 @@ void tele_pose_tap(void *target) {
     ReleaseSRWLockExclusive(&tele_target_lock);
 }
 
-/* +0xccd600 hooked here when the camera patch (BB_CAMERA_PATCH=1) has not: its hook calls tele_pose_tap itself. */
+/* +0xccd600 hooked here when the camera patch (DC_CAMERA_PATCH=1) has not: its hook calls tele_pose_tap itself. */
 typedef ABI void (*tele_target_update_fn)(void *, unsigned, float);
 static tele_target_update_fn tele_target_update_original;
 static ABI void tele_target_update(void *self, unsigned frame, float dt) {
@@ -206,10 +206,10 @@ static bool tele_pose_pick(const uintptr_t objs[6], float speed, tele_target_t *
 #endif
 
 static bool tele_udp_init(void) {
-    const char *spec = getenv("BB_TELEMETRY");
+    const char *spec = getenv("DC_TELEMETRY");
     if (!spec || !*spec || *spec == '0') return false;
     char host[64] = "127.0.0.1";
-    int port = 5300;   /* a port SimHub's Forza option can listen on; BB_TELEMETRY=host:port */
+    int port = 5300;   /* a port SimHub's Forza option can listen on; DC_TELEMETRY=host:port */
     if (strchr(spec, ':')) {
         const char *colon = strrchr(spec, ':');
         const size_t n = (size_t)(colon - spec) < sizeof host - 1 ? (size_t)(colon - spec) : sizeof host - 1;
@@ -338,8 +338,8 @@ static void tele_send_dash(const uint8_t *state, float speed, const tele_target_
     sendto(tele_socket, (const char *)p, (int)sizeof p, 0, (const struct sockaddr *)&tele_to, (int)sizeof tele_to);
 }
 
-/* Adaptive triggers on DualSense (BB_ADAPTIVE_TRIGGERS=1) and impulse triggers on Xbox (BB_IMPULSE_TRIGGERS=1
- * or BB_ADAPTIVE_TRIGGERS=1):
+/* Adaptive triggers on DualSense (DC_ADAPTIVE_TRIGGERS=1) and impulse triggers on Xbox (DC_IMPULSE_TRIGGERS=1
+ * or DC_ADAPTIVE_TRIGGERS=1):
  * - DualSense: brake firms up and pulses when a front wheel locks, throttle vibrates when rear wheels spin,
  *   resistance walls simulate gear shifts and rev limiter. SDL3 passes the raw output report through.
  * - Xbox One / Series: left impulse trigger vibrates on front lockup / ABS and downshifts, right impulse
@@ -512,8 +512,8 @@ static void tele_triggers(const uint8_t *state, float speed) {
 static void tele_publish(const uint8_t *state, float speed, const tele_target_t *pose) {
     if (tele_udp_on < 0) tele_udp_on = tele_udp_init();
     if (tele_triggers_on < 0) {
-        const char *e = getenv("BB_ADAPTIVE_TRIGGERS");
-        const char *xb = getenv("BB_IMPULSE_TRIGGERS");
+        const char *e = getenv("DC_ADAPTIVE_TRIGGERS");
+        const char *xb = getenv("DC_IMPULSE_TRIGGERS");
         tele_triggers_on = (e && *e && *e != '0') || (xb && *xb && *xb != '0');
         if (tele_triggers_on) printf("Runtime: adaptive & impulse triggers on (DualSense / Xbox)\n");
     }
@@ -528,13 +528,13 @@ static void tele_publish(const uint8_t *state, float speed, const tele_target_t 
 static bool tele_wanted(void) {
     static int wanted = -1;
     if (wanted < 0) {
-        const char *a = getenv("BB_TELEMETRY"), *b = getenv("BB_ADAPTIVE_TRIGGERS"), *c = getenv("BB_IMPULSE_TRIGGERS");
+        const char *a = getenv("DC_TELEMETRY"), *b = getenv("DC_ADAPTIVE_TRIGGERS"), *c = getenv("DC_IMPULSE_TRIGGERS");
         wanted = (a && *a && *a != '0') || (b && *b && *b != '0') || (c && *c && *c != '0');
     }
     return wanted;
 }
 
-/* BB_TELEMETRY_PROBE=1: for finding a race-over flag. Ten times a second the first 0x1000 bytes of the driver,
+/* DC_TELEMETRY_PROBE=1: for finding a race-over flag. Ten times a second the first 0x1000 bytes of the driver,
  * controller, simulation and the pose target's binding are read; a byte that held one small value (0..16) for 1 s
  * and changes to another small value is logged with the time and the speed, and so is every change of the
  * controller's +0xd0. A heartbeat every 5 s gives the timeline. Drive a race to the results screen and compare the
@@ -542,9 +542,9 @@ static bool tele_wanted(void) {
 static void tele_probe(const uintptr_t objs[4], float speed) {
     static int on = -1;
     if (on < 0) {
-        const char *e = getenv("BB_TELEMETRY_PROBE");
+        const char *e = getenv("DC_TELEMETRY_PROBE");
         on = e && *e && *e != '0';
-        if (on) printf("Runtime: telemetry probe on (BB_TELEMETRY_PROBE)\n");
+        if (on) printf("Runtime: telemetry probe on (DC_TELEMETRY_PROBE)\n");
     }
     if (!on) return;
     static const char *const names[4] = {"driver", "controller", "simulation", "binding"};
@@ -720,6 +720,6 @@ static void tele_install(void) {
     __builtin___clear_cache((char *)call,(char *)call+5);
 #endif
     printf("Runtime: telemetry: reading the player's car every frame\n");
-    const char *udp=getenv("BB_TELEMETRY");
+    const char *udp=getenv("DC_TELEMETRY");
     if (udp && *udp && *udp!='0') tele_pose_install();   /* the pose only goes out in the UDP packet */
 }

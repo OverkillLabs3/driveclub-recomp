@@ -28,7 +28,6 @@ static __attribute__((unused))void camera_spring_native_observation(void*self,ui
     if(!slot)for(unsigned i=0;i<128;++i)if(!crr_observations[i].self){slot=crr_observations+i;break;}
     if(slot)*slot=observation;ReleaseSRWLockExclusive(&crr_lock);
 }
-static __attribute__((unused)) unsigned crr_native_observation_flags(uintptr_t target,unsigned frame){unsigned flags=0;AcquireSRWLockShared(&crr_lock);for(unsigned i=0;i<128;++i)if(crr_observations[i].self==target&&crr_observations[i].frame==frame){flags=crr_observations[i].reset?1:crr_observations[i].consecutive?2:0;break;}ReleaseSRWLockShared(&crr_lock);return flags;}
 static void crr_invalidate(uintptr_t owner){
  AcquireSRWLockExclusive(&crr_lock);
  for(unsigned i=0;i<CRR_CAPACITY;++i)if(crr_histories[i].owner==owner)memset(crr_histories+i,0,sizeof crr_histories[i]);
@@ -72,32 +71,7 @@ static int crr_value(const CRRHistory*h,double t,CRRPoint*out){
  *out=h->points[h->count-1];return 1;
 }
 typedef struct {const CRRHistory*history;unsigned axis;float current_force;} CRRForceContext;
-static __attribute__((unused)) int crr_force(void*context,double t,float*out){
- const CRRForceContext*c=context;const CRRHistory*h=c->history;CRRPoint now,before;
- if(h->origin_known&&t<=(double)crs_T&&h->origin_reset){if(!(h->reset_force_mask&(1u<<c->axis)))return 0;*out=h->reset_force[c->axis];return 1;}
- if(h->origin_known&&t<(double)crs_T){*out=c->current_force;return isfinite(*out);}
- if(!crr_value(h,t,&now)||!crr_value(h,t-(double)crs_T,&before))return 0;
- volatile float inv=1.f/crs_T;float a[3];
- for(unsigned j=0;j<3;++j){volatile float delta=now.velocity[j]-before.velocity[j];a[j]=delta*inv;}
- volatile float value;
- if(c->axis==0){
-  volatile float d0=now.forward[0]*a[0],d1=now.forward[1]*a[1],d2=now.forward[2]*a[2];volatile float xy=d0+d1;value=xy+d2;
-  *out=value*h->gains[value>0?0:1];
- }else{value=a[1];*out=value*h->gains[value>0?2:3];}
- return isfinite(*out);
-}
 /* Core-side injection helper also used by CPU tests. Count one observation/frame. */
-static __attribute__((unused)) int crr_advance(CRRHistory*h,uintptr_t owner,uintptr_t target,uintptr_t binding,uint32_t frame,float dt,const float*v,const float*m,const float*g){
- float q[4];if(!(dt>0)||dt>.25f||!crr_rigid_quaternion(m,q))return 0;
- for(unsigned i=0;i<3;++i)if(!isfinite(v[i]))return 0;
- for(unsigned i=0;i<4;++i)if(!isfinite(g[i]))return 0;
- int reset=h->owner!=owner||h->target!=target||h->binding!=binding||memcmp(h->gains,g,16)||(h->count&&frame!=h->frame&&frame!=h->frame+1u);
- if(reset){memset(h,0,sizeof *h);h->owner=owner;h->target=target;h->binding=binding;h->epoch=++crr_next_epoch;memcpy(h->gains,g,16);}
- if(h->count&&frame==h->frame)return 1;
- if(h->count)crs_time_add(&h->time,&h->time_compensation,crs_elapsed(dt));
- if(h->count==CRR_SAMPLES){memmove(h->points,h->points+1,(CRR_SAMPLES-1)*sizeof h->points[0]);--h->count;}
- CRRPoint*p=h->points+h->count++;p->t=h->time;memcpy(p->velocity,v,12);memcpy(p->q,q,16);memcpy(p->forward,m+8,12);h->frame=frame;return 1;
-}
 static int crr_advance_global(CRRHistory*h,uintptr_t owner,uintptr_t target,uintptr_t binding,uint32_t frame,float dt,const float*v,const float*m,const float*g,const HCSClock*clock){
  float q[4];if(!clock||!clock->valid||clock->frame!=frame||clock->dt_us<=0||clock->dt_us>8*33333)return 0;float reconstructed=(float)clock->dt_us*1e-6f;if(memcmp(&reconstructed,&dt,4))return 0;if(!(dt>0)||dt>.25f||!crr_rigid_quaternion(m,q))return 0;
  for(unsigned i=0;i<3;++i)if(!isfinite(v[i]))return 0;

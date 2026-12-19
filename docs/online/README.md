@@ -77,10 +77,10 @@ tick)" the game runs slower whenever it misses 60 FPS, and times drift apart: do
 
 ## How it fits together
 
-1. `BB_ONLINE=1` sends the `sceNet`, `sceNp`, `sceHttp`, `sceSsl` and `sceRudp` calls to the network libraries in
-   `gpu/shadps4` instead of the offline stubs.
-2. `BB_NP_LOCAL=<name>` makes the game see a signed-in account called `<name>` that lives on this PC. The account ID
-   is derived from the name. `BB_COOP_SERVER=<host:port>` is the community server for the runtime's own requests
+1. `DC_ONLINE=1` sends the `sceNet`, `sceNp`, `sceHttp`, `sceSsl` and `sceRudp` calls to the network libraries in
+   `gpu/renderer` instead of the offline stubs.
+2. `DC_NP_LOCAL=<name>` makes the game see a signed-in account called `<name>` that lives on this PC. The account ID
+   is derived from the name. `DC_COOP_SERVER=<host:port>` is the community server for the runtime's own requests
    (default `127.0.0.1:8080`).
 3. `data/user/host_overrides.json` sends the game's old hostnames to the community server over plain http
    (see `host_overrides.json` here; `Play-Online.ps1` writes it).
@@ -96,7 +96,7 @@ tick)" the game runs slower whenever it misses 60 FPS, and times drift apart: do
    - Without a matchmaking server, each runtime registers the UDP port of its P2P transport on the community server
      (`dccoop/p2p/register/<name>?port=N`) and resolves peers there (`dccoop/p2p/<name>`). The server answers with
      the address it sees, or its own address towards the asker for a game on the server's PC.
-   - `gpu/shadps4/core/libraries/network/rudp.cpp` is a small `libSceRudp`: both ends call `sceRudpInitiate` (a
+   - `gpu/renderer/core/libraries/network/rudp.cpp` is a small `libSceRudp`: both ends call `sceRudpInitiate` (a
      simultaneous open), reliable contexts get acks, retransmission and in-order delivery, the others are plain
      datagrams. It runs on its own virtual port of the P2P transport. Both players need this runtime; it does not
      talk to a console.
@@ -109,7 +109,7 @@ tick)" the game runs slower whenever it misses 60 FPS, and times drift apart: do
 8. The on-screen keyboard is the game's plugin `oskGNMm.prx`: its `module_start` registers an "OnScreenKeyboard"
    service with the service list the game passes to `sceKernelLoadStartModule`, and the service opens the system
    text dialog (`libSceImeDialog`), which the runtime answers from the PC keyboard. The launcher links the plugin
-   with a "start when loaded" flag (boot image format `BBPROBE6`) and the runtime starts it when the game loads it.
+   with a "start when loaded" flag (boot image format `DCPROBE6`) and the runtime starts it when the game loads it.
    A game prepared by an older launcher is prepared again once.
 9. Statistics: after each event the game uploads counters (`stats/V06/player/<id>` gamestate, keys such as
    `au_r8/vehicle/distance` or `Drift/overdrive/fame`). The server answers `statsService.getAccountStats` and the
@@ -145,13 +145,13 @@ the launcher and packs a release. The launcher must come from this branch too: i
 
 ## Tools for continuing
 
-Run with `BB_GPU_LOG=info` and `BB_GPU_LOG_ONLY=NpHandler,Lib.NpSignaling,Lib.NpWebApi,Lib.Net` for the network side.
+Run with `DC_GPU_LOG=info` and `DC_GPU_LOG_ONLY=NpHandler,Lib.NpSignaling,Lib.NpWebApi,Lib.Net` for the network side.
 These are for reverse engineering and do nothing unless set:
 
-- `BB_GUEST_TRACE="0xADDR,..."` logs the registers whenever the game reaches one of those guest addresses
-  (`BB_GUEST_TRACE_MAX` hits each, default 20); `BB_GUEST_TRACE_DUMP="reg:len"` also dumps memory at a register.
-- `BB_GUEST_PATCH="0xADDR=HEXBYTES,..."` writes bytes into guest code before the game starts.
-- `BB_GUEST_SAMPLE=1` samples where the game's threads are, 20 times a second.
+- `DC_GUEST_TRACE="0xADDR,..."` logs the registers whenever the game reaches one of those guest addresses
+  (`DC_GUEST_TRACE_MAX` hits each, default 20); `DC_GUEST_TRACE_DUMP="reg:len"` also dumps memory at a register.
+- `DC_GUEST_PATCH="0xADDR=HEXBYTES,..."` writes bytes into guest code before the game starts.
+- `DC_GUEST_SAMPLE=1` samples where the game's threads are, 20 times a second.
 
 `lobby-notes.md` has what is known about the lobby and messaging code, with guest addresses
 (0x800000000 + ELF vaddr).

@@ -43,12 +43,3 @@ static uintptr_t nf32_make_gateway(uintptr_t resume){
  n+=nf32_emit_constant(code+n,vector,0);memcpy(code+n,nf32_expected+40,sizeof nf32_expected-40);n+=sizeof nf32_expected-40;
  nf32_emit_jump(code+n,resume);n+=14;FlushInstructionCache(GetCurrentProcess(),code,n);return(uintptr_t)code;
 }
-static __attribute__((unused)) int native_feedback32_install(void){
- const char*requested=camera_fix_getenv("BB_REPLAY_FEEDBACK_NATIVE_TRACE");if(!requested||strcmp(requested,"1"))return 0;
- const size_t offset=0x123c8b;if(runtime_image_size<offset+sizeof nf32_expected||memcmp(image+offset,nf32_expected,sizeof nf32_expected)){
-  puts("NativeFeedback32: original signature unavailable (patched feedback route?); no hook");return 0;
- }
- nf32_gateway=nf32_make_gateway((uintptr_t)image+offset+sizeof nf32_expected);if(!nf32_gateway)return 0;
- nf32_emit_jump(image+offset,(uintptr_t)nf32_bridge);memset(image+offset+14,0x90,sizeof nf32_expected-14);FlushInstructionCache(GetCurrentProcess(),image+offset,sizeof nf32_expected);
- puts("NativeFeedback32: read-only original linear feedback inputs; native74bytes once, GPR/flags/YMM/x87/MXCSR preserved");return 1;
-}

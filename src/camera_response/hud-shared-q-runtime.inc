@@ -1,6 +1,6 @@
 /* Isolated shared-Q HUD candidate. Include immediately before the old HUD
  * update_body after HudReference helpers and diagnostic tape definitions.
- * BB_HUD_SHARED_Q=1 only. No native source/RNG/parameter writes.
+ * DC_HUD_SHARED_Q=1 only. No native source/RNG/parameter writes.
  * Explicitly instrumented startup/reset holds are NOT claimed to reconstruct
  * unobserved pre-epoch physics. Native30 goes through the verified old path. */
 #include "hud-shared-q-core.inc"
@@ -13,7 +13,7 @@ typedef struct {
 static HsqConsumer hsq_consumers[HUD_REFERENCE_CAPACITY];
 static SRWLOCK hsq_lock=SRWLOCK_INIT;static uint64_t hsq_generation;
 static int hsq_installed;
-static int hsq_requested(void){const char*p=camera_fix_getenv("BB_HUD_SHARED_Q");return p&&!strcmp(p,"1");}
+static int hsq_requested(void){const char*p=camera_fix_getenv("DC_HUD_SHARED_Q");return p&&!strcmp(p,"1");}
 static HsqConsumer*hsq_find(uintptr_t owner,int create){
  HsqConsumer*empty=NULL;for(unsigned i=0;i<HUD_REFERENCE_CAPACITY;++i){HsqConsumer*s=hsq_consumers+i;if(s->owner==owner)return s;if(!s->owner&&!empty)empty=s;}
  if(create&&empty){memset(empty,0,sizeof *empty);empty->owner=owner;empty->generation=++hsq_generation;empty->source_epoch=empty->generation;return empty;}return NULL;

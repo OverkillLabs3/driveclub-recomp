@@ -50,7 +50,7 @@ int main(void) {
     gateway(0x6ce5b0,spring,sizeof spring,unwind,sizeof unwind,(uintptr_t)native_spring);
     const unsigned char force[]={0xc5,0xfa,0x59,0xc1,0xc5,0xfa,0x58,0x47,0x10,0xc5,0xfa,0x11,0x47,0x10,0xc3};memcpy(image+0x6ce740,force,sizeof force);
     callsite(0xd1c3c0,0xd1c3dd,0xd1c3ed);callsite(0xd1c40e,0xd1c42b,0xd1c43b);
-    _putenv("BB_CAMERA_REFERENCE_SPRING_STRENGTH=1");_putenv("BB_CAMERA_REFERENCE_SPRING_FIX=1");_putenv("BB_CAMERA_DYNAMICS_TRACE=");camera_dynamics_install();camera_reference_strength=1;assert(camera_reference_force_original && camera_dynamics_spring_original);
+    _putenv("DC_CAMERA_REFERENCE_SPRING_STRENGTH=1");_putenv("DC_CAMERA_REFERENCE_SPRING_FIX=1");_putenv("DC_CAMERA_DYNAMICS_TRACE=");camera_dynamics_install();camera_reference_strength=1;assert(camera_reference_force_original && camera_dynamics_spring_original);
     _Alignas(16) unsigned char camera[0x600]={0};camera_dynamics_self=camera;
     const unsigned offsets[]={0x538,0x50c},sites[]={0xd1c3c0,0xd1c40e};
     for(unsigned axis=0;axis<2;++axis){float state[11];init(state,-.1f,.2f);memcpy(camera+offsets[axis],state,44);

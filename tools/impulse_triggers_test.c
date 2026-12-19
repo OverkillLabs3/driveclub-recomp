@@ -59,9 +59,9 @@ int main(void) {
     assert(SDL_Init(SDL_INIT_GAMEPAD));
 
     // Test tele_wanted with different env vars
-    putenv("BB_TELEMETRY=0");
-    putenv("BB_ADAPTIVE_TRIGGERS=0");
-    putenv("BB_IMPULSE_TRIGGERS=1");
+    putenv("DC_TELEMETRY=0");
+    putenv("DC_ADAPTIVE_TRIGGERS=0");
+    putenv("DC_IMPULSE_TRIGGERS=1");
     assert(tele_wanted() == true);
 
     // Create a virtual Xbox One gamepad

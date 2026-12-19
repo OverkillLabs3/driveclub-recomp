@@ -15,7 +15,7 @@ struct Entry {
 };
 using Map = std::map<std::uint64_t, Entry>;
 int main(int argc, char** argv) {
-    using namespace BbCmaskMetadata;
+    using namespace DcCmaskMetadata;
     std::mutex tc, pending, meta;
     Map entries;
     std::atomic<std::uint64_t> gen{7};
@@ -52,6 +52,19 @@ int main(int argc, char** argv) {
                   Kind::Revoked, gen)
                    .count == 0 &&
            gen == 8);
+    // A CMask that starts inside a page shares it with other data: an upload of the page is no
+    // evidence that its CMask was written (interior mirrors went black when it was revoked).
+    {
+        const std::uint64_t before = gen.load();
+        const auto mid = a + 0x2800;
+        entries.emplace(mid, Entry{Kind::CMask});
+        assert(Revoke(meta, entries, a + 0x2000, std::uint64_t{0x1000}, Kind::CMask,
+                      Kind::Revoked, gen)
+                       .count == 0 &&
+               gen == before);
+        assert(Query(meta, entries, mid, Kind::Revoked) == Kind::CMask);
+        entries.erase(mid);
+    }
     assert(entries.at(a).clear_mask ==
            -2); // Tombstone and idempotency preserve slice state.
     assert(entries.at(a + 64).type == Kind::FMask &&

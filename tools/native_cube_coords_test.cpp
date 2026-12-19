@@ -1,4 +1,4 @@
-#include "../gpu/shadps4/shader_recompiler/backend/spirv/native_cube_coords.h"
+#include "../gpu/renderer/shader_recompiler/backend/spirv/native_cube_coords.h"
 #include <array>
 #include <cassert>
 #include <cmath>

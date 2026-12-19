@@ -28,19 +28,6 @@ static int crs_native_us(float dt,int64_t*out){
  float roundtrip=(float)us*1e-6f;if(memcmp(&dt,&roundtrip,4))return 0;
  *out=us;return 1;
 }
-static double crs_elapsed(double dt){
- /* Only native float32 deltas with a bitwise-valid microsecond reconstruction
-    enter this clock domain. Arbitrary/scaled/double elapsed samples stay intact.
-    This changes canonical HISTORY TIME, never the observed force or native dt. */
- float raw=(float)dt;int64_t us;
- if((double)raw==dt&&crs_native_us(raw,&us))return(double)crs_T*((double)us/(double)crs_period_us);
- return dt;
-}
-static double crs_time_add(double*sum,double*compensation,double elapsed){
- /* Compensate repeated nonbinary native-us fractions. A long90/120Hz epoch
-    must not miss its final canonical Q merely through += accumulation drift. */
- double y=elapsed-*compensation,next=*sum+y;*compensation=(next-*sum)-y;*sum=next;return next;
-}
 typedef float(ABI *CRSForce)(void*,float,float);
 typedef float(ABI *CRSStep)(void*,float);
 typedef struct { CRSForce force;CRSStep step; } CRSOps;
@@ -81,16 +68,6 @@ static void crs_reset(CRSAdapter*a,uint64_t generation,const void*p,CRSState sta
  memcpy(a->settings,p,0x2c);a->generation=generation;a->canonical=a->last_display=state;a->last_native=(CRSSample){state,state.x};
  a->time=0;a->time_compensation=0;a->ticks=0;a->force_count=1;a->forces[0]=(CRSForceSample){0,force};a->have_frame=0;a->initialized=1;
 }
-static float crs_force_at(const CRSAdapter*a,double t){
- for(unsigned i=1;i<a->force_count;++i)if(t<=a->forces[i].time){CRSForceSample l=a->forces[i-1],r=a->forces[i];double u=(t-l.time)/(r.time-l.time);return(float)(l.force+(r.force-l.force)*u);}
- return a->forces[a->force_count-1].force;
-}
-static CRSSample crs_native30(const CRSAdapter*a,CRSOps op,float force){
- _Alignas(16)unsigned char record[0x30]={0};memcpy(record,a->settings,0x2c);
- memcpy(record+0x10,&a->canonical.v,4);memcpy(record+0x14,&a->canonical.x,4);
- op.force(record,force,crs_T);float returned=op.step(record,crs_T);
- return(CRSSample){{crs_float(record,0x14),crs_float(record,0x10)},returned};
-}
 typedef struct{double a,b,c,d;} CRSMat;
 static CRSMat crs_mul(CRSMat x,CRSMat y){return(CRSMat){x.a*y.a+x.b*y.c,x.a*y.b+x.b*y.d,x.c*y.a+x.d*y.c,x.c*y.b+x.d*y.d};}
 static CRSMat crs_power(CRSMat m,unsigned n){CRSMat r={1,0,0,1};while(n){if(n&1)r=crs_mul(r,m);m=crs_mul(m,m);n>>=1;}return r;}
@@ -114,29 +91,6 @@ static int crs_fractional(const CRSAdapter*a,double phase,float force,CRSSample*
     native clamp timing in private canonical state remains untouched. */
  if(x>limit){out->stored.x=limit;out->stored.v=0;}else if(x < -limit){out->stored.x=-limit;out->stored.v=0;}
  return 1;
-}
-static int crs_render_provider(CRSAdapter*a,uint64_t generation,uint64_t frame,const void*settings,CRSState before_force,
- double dt,float force_end,CRSOps op,CRSOutput*out,int native_reset,
- CRSForceProvider provider,void*context,double raw_end,uint64_t raw_epoch){
- if(!a||!out||!op.force||!op.step||!crs_supported(settings)||!crs_finite(before_force)||!isfinite(force_end)||!isfinite(dt)||dt<=0)return 0;
- if(a->initialized&&!native_reset&&(!provider||a->provider_epoch==raw_epoch)&&generation==a->generation&&crs_settings_same(a->settings,settings)&&a->have_frame&&frame==a->frame){*out=a->last_output;out->duplicate=1;return 1;}
- int rebase=!a->initialized||native_reset||(provider&&a->provider_epoch!=raw_epoch)||generation!=a->generation||!crs_settings_same(a->settings,settings)||!crs_same(before_force,a->last_display)||(a->have_frame&&frame<a->frame);
- if(rebase){crs_reset(a,generation,settings,before_force,force_end);a->provider_origin=raw_end-crs_elapsed(dt);a->provider_epoch=raw_epoch;}
- double end=crs_time_add(&a->time,&a->time_compensation,crs_elapsed(dt));if(end-(double)a->ticks*crs_T>64.0*crs_T){a->initialized=0;return 0;}if(!isfinite(end)||end/crs_T>UINT_MAX-1||a->force_count==CRS_FORCE_CAPACITY){a->initialized=0;return 0;}
- a->forces[a->force_count++]=(CRSForceSample){end,force_end};a->time=end;a->frame=frame;a->have_frame=1;
- double eps=64*DBL_EPSILON*fmax(1.0,end);
- while((double)(a->ticks+1)*crs_T<=end+eps){double t=(double)(a->ticks+1)*crs_T;float sampled=crs_force_at(a,t);if(provider&&!provider(context,a->provider_origin+t,&sampled)){a->initialized=0;return 0;}CRSSample n=crs_native30(a,op,sampled);if(!crs_finite(n.stored)||!isfinite(n.returned)){a->initialized=0;return 0;}a->canonical=n.stored;a->last_native=n;++a->ticks;}
- double stamp=(double)a->ticks*crs_T,phase=end-stamp;int partial=phase>eps;CRSSample shown=a->last_native;
- if(partial&&provider&&!provider(context,a->provider_origin+end,&force_end)){a->initialized=0;return 0;}
- if(partial&&!crs_fractional(a,phase,force_end,&shown)){a->initialized=0;return 0;}
- a->last_display=shown.stored;*out=(CRSOutput){shown,a->canonical,end,stamp,a->ticks,rebase,0,partial,0,0,0};a->last_output=*out;
- unsigned drop=0;while(a->force_count-drop>2&&a->forces[drop+1].time<=stamp)++drop;
- if(drop){a->force_count-=drop;memmove(a->forces,a->forces+drop,a->force_count*sizeof a->forces[0]);}
- return 1;
-}
-static __attribute__((unused)) int crs_render(CRSAdapter*a,uint64_t generation,uint64_t frame,const void*settings,CRSState before_force,
- double dt,float force_end,CRSOps op,CRSOutput*out,int native_reset){
- return crs_render_provider(a,generation,frame,settings,before_force,dt,force_end,op,out,native_reset,NULL,NULL,0,0);
 }
 
 /* Global interval provider: endpoint and interval are original integerus. */

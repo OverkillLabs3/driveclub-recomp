@@ -8,10 +8,10 @@
  *   IJKL d-pad (I up, K down, J left, L right). */
 #define _GNU_SOURCE
 #include "runtime.h"
-#include "../gpu/shim/bbport_diagnostics.h"
+#include "../gpu/shim/diagnostics.h"
 #include "guest_cpu.h"
 #include "runtime_exit.h"
-#include "gpu/bbgpu.h"
+#include "gpu/dcgpu.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -117,11 +117,11 @@ int runtime_pad_pedals(float *throttle, float *brake, float *clutch) {
 }
 
 /* ---- motion -------------------------------------------------------------------------
- * Like shadPS4: the pad's sensors pass straight through. Acceleration is reported the way the
+ * As usual: the pad's sensors pass straight through. Acceleration is reported the way the
  * console does it (SDL's m/s^2 * 0.098, so rest reads ~0.96 on the vertical axis); angular
  * velocity is rad/s; orientation is the gyro integrated from identity.
  * Pads without sensors and the keyboard get a synthesised signal (the idea of the
- * "motion_shake" binding of shadPS4-AYOUB1080p): G shakes the controller about 7 times a
+ * "motion_shake" binding): G shakes the controller about 7 times a
  * second, H toggles holding it sideways (Shift+H: the other side). */
 #define GRAVITY 9.81f
 static bool pad_has_gyro, pad_has_accel;
@@ -129,7 +129,7 @@ static struct { float q[4]; uint64_t last_us; int side, h_prev; } motion={{0,0,0
 /* ---- orientation estimate -------------------------------------------------------------
  * The console reports an orientation whose tilt is corrected by gravity (the accelerometer),
  * so shaking or fast motion does not make it wander. Adding up gyro readings alone (what
- * shadPS4 does) drifts and, after a shake, can point anywhere: inFAMOUS Second Son's spray-can
+ * a plain integration does) drifts and, after a shake, can point anywhere: inFAMOUS Second Son's spray-can
  * scene then steers the character sideways.
  * This is a Mahony complementary filter run on its own thread at about 500 Hz:
  *   - the gyro is integrated every step (body-frame rates, quaternion x y z w);
@@ -311,6 +311,9 @@ static void sample_buttons(PadData *d) {
             if (SDL_GetGamepadButton(g,(SDL_GamepadButton)sdl)) d->buttons|=map[i].ps;
         }
         if (SDL_GetGamepadButton(g,SDL_GAMEPAD_BUTTON_BACK) || SDL_GetGamepadButton(g,SDL_GAMEPAD_BUTTON_TOUCHPAD)) d->buttons|=BTN_TOUCHPAD;
+        /* The game splits the touchpad into a left half (reset to track, Back) and a right half (photo mode). A pad
+           without a touchpad reaches the right half with its Share button, or Guide. */
+        if (SDL_GetGamepadButton(g,SDL_GAMEPAD_BUTTON_MISC1) || SDL_GetGamepadButton(g,SDL_GAMEPAD_BUTTON_GUIDE)) touch_click(d,1);
         d->left_x=dz_axis(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_LEFTX),0); d->left_y=dz_axis(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_LEFTY),0);
         d->right_x=dz_axis(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_RIGHTX),1); d->right_y=dz_axis(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_RIGHTY),1);
         d->l2=trigger(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_LEFT_TRIGGER)); d->r2=trigger(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_RIGHT_TRIGGER));
@@ -335,7 +338,7 @@ static void sample_buttons(PadData *d) {
             }
         }
     }
-    /* Keyboard and mouse work together with a pad, like shadPS4. */
+    /* Keyboard and mouse work together with a pad, as usual. */
     if (!SDL_WasInit(SDL_INIT_VIDEO)) return;
     float mx=0, my=0;
     const SDL_MouseButtonFlags mouse=SDL_GetMouseState(&mx,&my);
@@ -404,9 +407,9 @@ static void sample_buttons(PadData *d) {
     static int mouse_off=-1;
     if (mouse_off<0) { const char *v=getenv("DC_MOUSE_STEERING"); mouse_off=v && v[0]=='0'; }
     if (mouse_off) mouse_on=false;
-    bbgpu_mouse_stick_capture(mouse_target && mouse_on);
+    dcgpu_mouse_stick_capture(mouse_target && mouse_on);
     if (mouse_target) {
-        SDL_Window *w=mouse_on && !bbgpu_overlay_captures_input() ? SDL_GetKeyboardFocus() : NULL;
+        SDL_Window *w=mouse_on && !dcgpu_overlay_captures_input() ? SDL_GetKeyboardFocus() : NULL;
         float dx=0, dy=0;
         if (w) SDL_GetRelativeMouseState(&dx,&dy);
         if (w && (dx!=0 || dy!=0)) {
@@ -425,20 +428,20 @@ static void sample_host(PadData *d) {
     sample_buttons(d);
     SDL_Gamepad *g=gamepad;
     const bool *k=SDL_WasInit(SDL_INIT_VIDEO) ? SDL_GetKeyboardState(NULL) : NULL;
-    motion_sample(d,g,k,bbgpu_overlay_captures_input());
+    motion_sample(d,g,k,dcgpu_overlay_captures_input());
 }
 
-/* BB_PAD_FILE=<file>: scripted input for automated runs. The file holds whitespace-separated
+/* DC_PAD_FILE=<file>: scripted input for automated runs. The file holds whitespace-separated
  * tokens, re-read when it changes: button names (cross circle square triangle l1 r1 l2 r2 l3 r3
  * options touchpad touchpad_left touchpad_right up down left right) are held while listed;
  * touchpad defaults to a left-side click; lx= ly= rx= ry= (0..255) override
  * the sticks. An empty file releases everything. */
 static struct { uint32_t buttons; int stick[4]; int touch_side; } injected={0,{-1,-1,-1,-1},-1};
-static int replay_armed;      /* 1 while a BB_PAD_REPLAY recording plays, 2 once it ended */
+static int replay_armed;      /* 1 while a DC_PAD_REPLAY recording plays, 2 once it ended */
 static uint64_t replay_start; /* 0: (re)start at the next sample */
 static void read_inject(void) {
     static const char *path; static int checked; static uint64_t last_check; static struct timespec mtime;
-    if (!checked) { path=getenv("BB_PAD_FILE"); checked=1; }
+    if (!checked) { path=getenv("DC_PAD_FILE"); checked=1; }
     if (!path || !*path) return;
     uint64_t now=now_us();
     if (now-last_check<20000) return;
@@ -467,7 +470,7 @@ static void read_inject(void) {
     for (int i=0;i<4;++i) injected.stick[i]=-1;
     char token[64];
     while (fscanf(f,"%63s",token)==1) {
-        if (!strcmp(token,"replay") && replay_armed!=1) { replay_armed=1; replay_start=0; } /* BB_PAD_REPLAY */
+        if (!strcmp(token,"replay") && replay_armed!=1) { replay_armed=1; replay_start=0; } /* DC_PAD_REPLAY */
         if (!strcmp(token,"touchpad_left") || !strcmp(token,"touchpad_right")) {
             injected.buttons|=BTN_TOUCHPAD;
             injected.touch_side=!strcmp(token,"touchpad_right");
@@ -479,9 +482,9 @@ static void read_inject(void) {
     printf("Runtime: pad file: buttons 0x%x sticks %d %d %d %d\n",injected.buttons,
            injected.stick[0],injected.stick[1],injected.stick[2],injected.stick[3]);
 }
-/* BB_PAD_RECORD=<file>: F9 starts and stops recording the pad state (gamepad or keyboard) with
- * the time since F9; BB_PAD_REPLAY=<file> plays such a recording back, started by the token
- * "replay" in BB_PAD_FILE (scripted tests repeat a route the player ran once). Lines: ms buttons
+/* DC_PAD_RECORD=<file>: F9 starts and stops recording the pad state (gamepad or keyboard) with
+ * the time since F9; DC_PAD_REPLAY=<file> plays such a recording back, started by the token
+ * "replay" in DC_PAD_FILE (scripted tests repeat a route the player ran once). Lines: ms buttons
  * lx ly rx ry l2 r2, written when the state changes. */
 typedef struct { uint32_t ms, buttons; uint8_t axes[4], l2, r2; } PadSample;
 static FILE *record_file;
@@ -489,7 +492,7 @@ static uint64_t record_start;
 static PadSample record_last;
 static void record_sample(const PadData *d) {
     static const char *path; static int checked, f9_was_down;
-    if (!checked) { path=BB_DIAGNOSTIC_ENV("BB_PAD_RECORD"); checked=1; }
+    if (!checked) { path=DC_DIAGNOSTIC_ENV("DC_PAD_RECORD"); checked=1; }
     if (!path || !*path || !sdl_ready) return;
     const bool *k=SDL_GetKeyboardState(NULL);
     const int f9=k && k[SDL_SCANCODE_F9];
@@ -521,7 +524,7 @@ static void replay_sample(PadData *d) {
         static int loaded;
         if (!loaded) {
             loaded=1;
-            const char *path=BB_DIAGNOSTIC_ENV("BB_PAD_REPLAY");
+            const char *path=DC_DIAGNOSTIC_ENV("DC_PAD_REPLAY");
             FILE *f=path ? fopen(path,"r") : NULL;
             PadSample s; unsigned v[8]; size_t cap=0;
             while (f && fscanf(f,"%u %u %u %u %u %u %u %u",&v[0],&v[1],&v[2],&v[3],&v[4],&v[5],&v[6],&v[7])==8) {
@@ -595,11 +598,11 @@ static bool exit_input(PadData *d) {
         abs(d->left_x-128)<32 && abs(d->left_y-128)<32 &&
         abs(d->right_x-128)<32 && abs(d->right_y-128)<32;
     return runtime_exit_pad(d->buttons,d->left_x,d->left_y,neutral,
-        bbgpu_exit_dialog_available(),activity,device,exit_button_label(confirm,ps),exit_button_label(back,ps));
+        dcgpu_exit_dialog_available(),activity,device,exit_button_label(confirm,ps),exit_button_label(back,ps));
 }
 static void sample(PadData *d) {
     sample_host(d);
-    bbgpu_reflex_on_input_sampled();
+    dcgpu_reflex_on_input_sampled();
     record_sample(d);
     read_inject();
     replay_sample(d);
@@ -613,7 +616,7 @@ static void sample(PadData *d) {
     /* Modal actions use the same mapped logical buttons as the game. Sampling
      * must continue while captured to observe releases and neutral sticks. */
     exit_suppressed=exit_input(d);
-    if (exit_suppressed || bbgpu_overlay_captures_input()) {
+    if (exit_suppressed || dcgpu_overlay_captures_input()) {
         hold_after_capture=1; neutralize_pad(d); return;
     }
     if (hold_after_capture) {
@@ -623,7 +626,7 @@ static void sample(PadData *d) {
 }
 
 static ABI int32_t pad_init(void) { pthread_mutex_lock(&lock); initialized=1; pthread_mutex_unlock(&lock); return 0; }
-/* Opens are keyed like shadPS4's (user, type, index): the same key twice while open is "already opened", any other
+/* Opens are keyed like the original (user, type, index): the same key twice while open is "already opened", any other
  * logged-in user, port type or index gets the one physical pad. scePadOpenExt opens are keyed apart: logiWheel.prx
  * holds one on port type 2 for good, and the game's own scePadOpen of that port must still succeed. */
 static int32_t open_port(int32_t user, int32_t type, int32_t index, bool ext) {
@@ -705,7 +708,7 @@ static void watch_install(void *address) {
     CloseHandle(snap);
     printf("Watch: pad buffer %p armed on %d threads\n",address,n);
 }
-/* BB_CAR_WATCH=1 (diagnostic builds): hardware write watchpoints on four values of the player car's state, for finding
+/* DC_CAR_WATCH=1 (diagnostic builds): hardware write watchpoints on four values of the player car's state, for finding
  * the drivetrain: the rear right tyre's drive force (+0xa78) and slip ratio (+0xb38), the engine speed (+0x00c) and a
  * rear axle value (+0x03c). Each guest instruction that writes one is logged once, with the guest code addresses on its
  * stack (its callers' return addresses, and some stale ones). */
@@ -766,7 +769,7 @@ static DWORD WINAPI car_watch_arm(void *unused) {
  * (+0xf4..+0x124; read by +0xe0ebb0, which makes the Logitech forces from it). That setter is replaced here: the same
  * copy, and the pointers the caller read the block from are kept (its frame: rbp-0x78 = the car's simulation
  * interface, whose +0x8 is the car's state and +0x20 its setup, whose +0x8 is the drivetrain and tyres). */
-/* BB_DIFF_LOCK=<power>,<coast>[,<preload>] (diagnostic builds): the lock of each differential that drives two wheels,
+/* DC_DIFF_LOCK=<power>,<coast>[,<preload>] (diagnostic builds): the lock of each differential that drives two wheels,
  * set every physics step. The car's vehicle object (setup+8) holds up to three differentials at +0x2280, stride 0x88
  * (vtable image+0x15f4620; updated by guest +0x7b9cb0): +0x0c the preload (N m), +0x10 and +0x14 the lock under power
  * and when coasting, times the input torque (seen 0.4 / 0.25 BMW M4 rear, 0.25 / 0.375 M3 GTS rear, 0.75 / 0.5 Audi R8
@@ -777,7 +780,7 @@ static DWORD WINAPI car_watch_arm(void *unused) {
 static void diff_override(uintptr_t vehicle) {
     static int have=-1; static float lock[2], preload=-1.0f;
     if (have<0) {
-        const char *e=BB_DIAGNOSTIC_ENV("BB_DIFF_LOCK");
+        const char *e=DC_DIAGNOSTIC_ENV("DC_DIFF_LOCK");
         const int n=e ? sscanf(e,"%f,%f,%f",&lock[0],&lock[1],&preload) : 0;
         have=n>=2;
         if (n<3) preload=-1.0f;   /* the car's own */
@@ -803,11 +806,11 @@ static void diff_override(uintptr_t vehicle) {
  * the slip, scaled down past a slip of 1, times 1 + (slip - 10) x 0.2 from a slip of 10 (+0x12f6ac4 threshold,
  * +0x12f6ac8 minus the threshold, +0x12f6acc the slope; read by +0x7c6843..+0x7c6855 only): more grip the more it
  * slides. Then, while the byte at +0x155edbc is set (1 in the eboot; read by +0x7c6a46 only), a contact patch model.
- * Logged when the byte or the hardcore handling byte (+0x274be46) changes. BB_TYRE_SLIDE=<threshold>,<slope> replaces
+ * Logged when the byte or the hardcore handling byte (+0x274be46) changes. DC_TYRE_SLIDE=<threshold>,<slope> replaces
  * the three constants. */
 static void tyre_watch(void) {
     static int last=-1, on=-1;
-    if (on<0) on=BB_DIAGNOSTIC_ENV("BB_FFB_TRACE")!=NULL && runtime_image_size>0x274be46;
+    if (on<0) on=DC_DIAGNOSTIC_ENV("DC_FFB_TRACE")!=NULL && runtime_image_size>0x274be46;
     if (on) {
         const int now=*(const uint8_t *)(runtime_image_base+0x155edbc) | *(const uint8_t *)(runtime_image_base+0x274be46)<<8;
         if (now!=last) {
@@ -819,7 +822,7 @@ static void tyre_watch(void) {
     static bool patched;
     if (patched) return;
     patched=true;
-    const char *e=BB_DIAGNOSTIC_ENV("BB_TYRE_SLIDE");
+    const char *e=DC_DIAGNOSTIC_ENV("DC_TYRE_SLIDE");
     float t, s;
     if (!e || sscanf(e,"%f,%f",&t,&s)!=2) return;
     float *k=(float *)(runtime_image_base+0x12f6ac4);
@@ -829,7 +832,7 @@ static void tyre_watch(void) {
     k[0]=t; k[1]=-t; k[2]=s;
     VirtualProtect(k,12,old,&old);
 }
-/* BB_TYRE_GRIP_DROP=<percent>: the player car's tyres lose up to that much of their grip once they slide, as a real
+/* DC_TYRE_GRIP_DROP=<percent>: the player car's tyres lose up to that much of their grip once they slide, as a real
  * tyre does past its peak; the game's tyre keeps all of it however far it slides. The tyre update (guest +0x7c5a40, rbx
  * the wheel) takes its contact patch model's most force at +0x7c6b6f: vmulss xmm8, xmm1, [rbx+0x68] (the load, the
  * tyre's own factors and the surface's grip). That instruction jumps to the code below, which does it and then, for the
@@ -842,9 +845,9 @@ static void tyre_grip_install(void) {
     static bool done;
     if (done || !runtime_image_base) return;
     done=true;
-    const char *e=getenv("BB_TYRE_GRIP_DROP");   /* test runs: another share, or 0 for the game's tyre */
+    const char *e=getenv("DC_TYRE_GRIP_DROP");   /* test runs: another share, or 0 for the game's tyre */
     const float drop=e && *e ? (float)atof(e)/100.0f : 0.25f;
-    if (!(drop>0.0f)) { printf("Runtime: tyre grip drop off (BB_TYRE_GRIP_DROP)\n"); return; }
+    if (!(drop>0.0f)) { printf("Runtime: tyre grip drop off (DC_TYRE_GRIP_DROP)\n"); return; }
     uint8_t *site=(uint8_t *)(runtime_image_base+0x7c6b6f);
     static const uint8_t expect[]={0xc5,0x72,0x59,0x43,0x68};   /* vmulss xmm8, xmm1, [rbx+0x68] */
     if (memcmp(site,expect,sizeof expect)) { printf("Runtime: tyre grip drop: the game's code differs, not applied\n"); return; }
@@ -906,13 +909,13 @@ static void tyre_grip_release(void) {
     if (grip.code) for (int i=0;i<4;++i) { grip.wheel[i]=0; ffb_grip_factor[i]=1.0f; }
     ffb_grip_live=false;
 }
-/* Diagnostic builds with BB_FFB_TRACE: the surfaces under the player car's wheels. The tyre update (+0x7c5a40) takes a
+/* Diagnostic builds with DC_FFB_TRACE: the surfaces under the player car's wheels. The tyre update (+0x7c5a40) takes a
  * wheel's grip from up to three surface objects, wheel+0x2e0 / +0x2e8 / +0x2f0, weighted by +0x2f8 / +0x2fc / +0x300
  * (+0x28 and +0x30 their grips); the first one is taken here. Each surface met for the first time is logged with its
  * first 0x60 bytes; its number (in that order) goes to the trace for each front wheel (ffb_surface). */
 static void surface_watch(uintptr_t vehicle) {
     static int on=-1;
-    if (on<0) on=BB_DIAGNOSTIC_ENV("BB_FFB_TRACE")!=NULL;
+    if (on<0) on=DC_DIAGNOSTIC_ENV("DC_FFB_TRACE")!=NULL;
     if (!on || !vehicle) return;
     static uintptr_t seen[64]; static int nseen;
     for (int i=0;i<4;++i) {
@@ -1001,7 +1004,7 @@ static ABI void ffb_inputs_hook(uint8_t *obj, const uint8_t *in, const uintptr_t
     surface_feel(sim,(const float *)state);
     { float speed; memcpy(&speed,in+0x18,4); tyre_grip_step(sim,(const float *)state,speed); }
     { static bool armed;
-      if (!armed && BB_DIAGNOSTIC_ENV("BB_CAR_WATCH")) {
+      if (!armed && DC_DIAGNOSTIC_ENV("DC_CAR_WATCH")) {
           armed=true;
           static const uint16_t at[4]={0xa78,0xb38,0x00c,0x03c};
           for (int i=0;i<4;++i) car_watch_at[i]=state+at[i];
@@ -1034,8 +1037,8 @@ static void ffb_hook_install(void) {
 static void ffb_hook_install(void) {}
 #endif
 
-/* Driving options from the launcher: BB_GEARBOX (automatic, manual), BB_BRAKE_ASSIST (0 off .. 3 high),
- * BB_HARDCORE (0, 1: hardcore handling), BB_WHEEL_ASSIST (0, 1); unset: the game's own choice. They are set with the
+/* Driving options from the launcher: DC_GEARBOX (automatic, manual), DC_BRAKE_ASSIST (0 off .. 3 high),
+ * DC_HARDCORE (0, 1: hardcore handling), DC_WHEEL_ASSIST (0, 1); unset: the game's own choice. They are set with the
  * game's own setters, on its thread, once its options exist and again whenever they differ (the profile loads a
  * little later; while the launcher sets one, it wins over the game's menu). The options (eboot 1.28, its options
  * menu +0x2e18d0..+0x2e20db): S = *(*(*(image+0x1911100)+0x970)+0x788); S+0x10 gearbox (int, 1 automatic; setter
@@ -1075,8 +1078,8 @@ static void game_options_apply(void) {
     static int gearbox=-2, brake, hardcore, wheel_assist;
     if (gearbox==-2) {
         static const char *const gear[]={"manual","automatic"}, *const level[]={"off","low","medium","high"}, *const onoff[]={"off","on"};
-        gearbox=env_choice("BB_GEARBOX",gear,2); brake=env_choice("BB_BRAKE_ASSIST",level,4);
-        hardcore=env_choice("BB_HARDCORE",onoff,2); wheel_assist=env_choice("BB_WHEEL_ASSIST",onoff,2);
+        gearbox=env_choice("DC_GEARBOX",gear,2); brake=env_choice("DC_BRAKE_ASSIST",level,4);
+        hardcore=env_choice("DC_HARDCORE",onoff,2); wheel_assist=env_choice("DC_WHEEL_ASSIST",onoff,2);
         if (gearbox>=0 || brake>=0 || hardcore>=0 || wheel_assist>=0)
             printf("Runtime: driving options from the launcher: gearbox %d, brake assist %d, hardcore handling %d, wheel assist %d (-1: the game's)\n",
                    gearbox,brake,hardcore,wheel_assist);
@@ -1172,7 +1175,7 @@ static void camera_fov_apply(void) {
     FILE *f=fopen(path,"wb");
     if (f) { fprintf(f,"fov=%d\n",percent); fclose(f); }
     char note[96]; snprintf(note,sizeof note,"Field of view %d%%   (F5 narrower, F6 wider)",percent);
-    bbgpu_overlay_note(note);
+    dcgpu_overlay_note(note);
 }
 #else
 static void camera_fov_apply(void) {}
@@ -1181,14 +1184,14 @@ static ABI int32_t pad_read_state(int32_t handle, PadData *data) {
     if (!handle_ok(handle)) return ERR_INVALID_HANDLE;
     if (!data) return ERR_INVALID_ARG;
     runtime_exit_tick();
-    bbgpu_reflex_pre_input_sample();
+    dcgpu_reflex_pre_input_sample();
     pthread_mutex_lock(&lock);
     sample(data); ++reads;
-    if (is_wheel_port(handle)) { wheel_sample(data,bbgpu_overlay_captures_input()); wheel_last_read=*data; }
-    if (exit_suppressed || bbgpu_overlay_captures_input()) neutralize_pad(data);
+    if (is_wheel_port(handle)) { wheel_sample(data,dcgpu_overlay_captures_input()); wheel_last_read=*data; }
+    if (exit_suppressed || dcgpu_overlay_captures_input()) neutralize_pad(data);
     pad_last_read=*data; pad_was_read=true;
 #ifdef _WIN32
-    { static int armed; if (data->buttons && !armed && BB_DIAGNOSTIC_ENV("DR_WATCH")) { armed=1; watch_install(data); } }
+    { static int armed; if (data->buttons && !armed && DC_DIAGNOSTIC_ENV("DR_WATCH")) { armed=1; watch_install(data); } }
 #endif
     { static unsigned nz; if (data->buttons && nz++<40) printf("Runtime: game read buttons 0x%x at %p from +0x%llx\n",data->buttons,(void *)data,(unsigned long long)((uintptr_t)__builtin_return_address(0)-runtime_image_base)); }
     pthread_mutex_unlock(&lock);
@@ -1221,7 +1224,7 @@ static ABI int32_t pad_info(int32_t handle, ControllerInfo *info) { PADLOG("sceP
     pthread_mutex_unlock(&lock);
     return 0;
 }
-/* Like shadPS4: the console's {large, small} motor pair goes to SDL as {low, high} frequency motors, held until the next
+/* As usual: the console's {large, small} motor pair goes to SDL as {low, high} frequency motors, held until the next
  * call (the game sends 0, 0 to stop). */
 static ABI int32_t pad_vibration(int32_t handle, const uint8_t *param) {
     if (!handle_ok(handle)) return ERR_INVALID_HANDLE;

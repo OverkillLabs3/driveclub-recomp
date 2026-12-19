@@ -34,7 +34,7 @@ static void scene_debug_jump(unsigned char *code, uintptr_t target) {
   memcpy(code + 6, &target, 8);
 }
 static void scene_debug_install(void) {
-  const char *enabled = getenv("BB_SCENE_OVERLAY");
+  const char *enabled = getenv("DC_SCENE_OVERLAY");
   if (enabled && atoi(enabled) == 0 && !env_hooks_ready)
     return;
   const size_t offset = 0x75a00;

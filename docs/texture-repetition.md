@@ -19,7 +19,7 @@ The saved manual choice is retained until another preset or Reset is selected.
 Legacy profiles without the setting inherit the matching performance preset's
 default; unrecognized/custom profiles keep it off. An explicitly saved choice,
 including Custom ON, is preserved. `texture_repetition=0/1` is stored in launcher and runtime
-configuration; `BB_TEXTURE_REPETITION=0/1` overrides it at startup.
+configuration; `DC_TEXTURE_REPETITION=0/1` overrides it at startup.
 
 ## Material scope
 

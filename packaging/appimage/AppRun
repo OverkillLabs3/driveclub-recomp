@@ -213,7 +213,7 @@ Environment:
                                             ~/.local/share/driveclub-recomp.
   DRIVECLUB_PORTABLE=1                      Use data/ next to the AppImage when no folder has
                                             been selected (or create a `portable` file there).
-  BB_*                                      Runtime options (see the project README).
+  DC_*                                      Runtime options (see the project README).
 
 Use DATA FOLDER > Change... in the launcher to pick or move the data folder. The choice is
 saved in `data-path` next to the AppImage (or ~/.config/driveclub-recomp/data-path).
@@ -380,12 +380,12 @@ if [ "$repair" = 1 ] || [ ! -f "$prepared" ] || [ ! -f "$data/prep/content.bin" 
     printf '%s' "$stamp" > "$data/prep/.source"
 fi
 
-export BB_GPU_USER_DIR=${BB_GPU_USER_DIR:-$data/user}
-export BB_CRASH_DIR=${BB_CRASH_DIR:-$data/logs}
-export BB_CONFIG=${BB_CONFIG:-$data/user/driveclub.ini}
-export BB_TOGGLE_FILE=${BB_TOGGLE_FILE:-$data/user/toggles.txt}
+export DC_GPU_USER_DIR=${DC_GPU_USER_DIR:-$data/user}
+export DC_CRASH_DIR=${DC_CRASH_DIR:-$data/logs}
+export DC_CONFIG=${DC_CONFIG:-$data/user/driveclub.ini}
+export DC_TOGGLE_FILE=${DC_TOGGLE_FILE:-$data/user/toggles.txt}
 # An in-game restart (resolution change) starts the runtime again through this AppRun.
-export BB_RESTART_COMMAND=${BB_RESTART_COMMAND:-"\"$self\" --play"}
+export DC_RESTART_COMMAND=${DC_RESTART_COMMAND:-"\"$self\" --play"}
 
 log=$data/logs/last-run.log
 mkdir -p "$data/logs"

@@ -721,7 +721,7 @@ Bytes Link(Image& img, const Module& main, const std::vector<std::pair<std::stri
 }
 
 // ------------------------------------------------------------------------------------------
-// patches (shadPS4 style XML)
+// patches (patch XML)
 // ------------------------------------------------------------------------------------------
 struct PatchLine {
   std::string type, address, value, hash;
@@ -861,7 +861,7 @@ Bytes CompilePatches(const std::vector<PatchEntry>& list, const std::set<std::st
     if (!skip) writes.insert(writes.end(), mine.begin(), mine.end());
   }
   Bytes out;
-  const char magic[8] = {'B', 'B', 'P', 'A', 'T', 'C', 'H', '2'};
+  const char magic[8] = {'D', 'C', 'P', 'A', 'T', 'C', 'H', '2'};
   out.insert(out.end(), magic, magic + 8);
   Put<uint64_t>(out, kPatchBase);
   Put<uint64_t>(out, writes.size());
@@ -888,6 +888,7 @@ struct ModuleSource {
   const char* folder;
   const char* order;  // U = update dump first, B = base dump first
   bool on_load = false;  // started when the game loads it (kStartOnLoad); a dump without it only lacks that feature
+  bool optional = false;  // linked when the dump has it; a dump without it is prepared as before
 };
 const ModuleSource kModules[] = {
     {"libc.prx", "sce_module/", "UB"},      {"libSceFios2.prx", "sce_module/", "UB"}, {"libtbb.prx", "", "UB"},
@@ -896,6 +897,11 @@ const ModuleSource kModules[] = {
     // The on-screen keyboard (club names, searches): its module_start registers the "OnScreenKeyboard" service with
     // the service list the game passes, and the service shows the system text dialog (libSceImeDialog).
     {"oskGNMm.prx", "", "UB", true},
+    // A dump with the add-ons merged into the game folder has this module: its eboot takes the sceAppContent* add-on
+    // functions from it. Unlinked, those calls hit the lenient stub, which returns 0 without filling in the
+    // out-parameters, and the game writes through a NULL pointer while it walks its add-on list (fault at guest
+    // offset 0x6dc47b). The module answers from its own list of add-ons.
+    {"dlcldr.prx", "", "UB", false, true},
 };
 
 }  // namespace
@@ -994,7 +1000,7 @@ std::string PrepareGame(const fs::path& update, const fs::path& base, const fs::
         const fs::path candidate = (*o == 'U' ? update : base) / (std::string(src.folder) + src.name);
         if (fs::exists(candidate)) { found = candidate; break; }
       }
-      if (found.empty() && src.on_load) continue;
+      if (found.empty() && (src.on_load || src.optional)) continue;
       if (found.empty()) return std::string(src.name) + " was not found in the game folders.";
       if (std::string(src.name) == "libc.prx") libc_path = found;
       if (src.on_load) on_load.insert(src.name);
@@ -1023,7 +1029,7 @@ std::string PrepareGame(const fs::path& update, const fs::path& base, const fs::
     progress(4, "Writing the content profile");
     {
       Bytes content;
-      const char magic[8] = {'B', 'B', 'C', 'O', 'N', 'T', '0', '1'};
+      const char magic[8] = {'D', 'C', 'C', 'O', 'N', 'T', '0', '1'};
       content.insert(content.end(), magic, magic + 8);
       Put<uint32_t>(content, 3);  // full SKU
       for (int i = 1; i <= 4; ++i) {

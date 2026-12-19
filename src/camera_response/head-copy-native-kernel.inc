@@ -43,6 +43,4 @@ static int hsi_native_copy_impl(HSIKernel*k,unsigned char camera[0x3a0],const HS
 static __attribute__((unused))int hsi_native_copy(HSIKernel*k,unsigned char camera[0x3a0],const HSIInput*input,uint32_t*post){return hsi_native_copy_impl(k,camera,input,NULL,post);}
 /* Oracle only: captured native Euler avoids confusing a different external
  * CPU-test libm with the original copy's projection/decrement arithmetic. */
-static __attribute__((unused))int hsi_native_copy_observed(HSIKernel*k,unsigned char camera[0x3a0],const HSIInput*input,const float euler[3],uint32_t*post){return hsi_native_copy_impl(k,camera,input,euler,post);}
-static __attribute__((unused))void hsi_native_destroy(HSIKernel*k){if(k->allocation)VirtualFree(k->allocation,0,MEM_RELEASE);memset(k,0,sizeof*k);}
 #endif

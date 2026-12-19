@@ -1,5 +1,5 @@
 /* guest_cpu.h on x86-64 hosts: the game's code runs on the host CPU, so crossings are plain calls.
- * Other hosts implement guest_cpu.h in libbbcpu.so (cpu/guest_cpu_fex.cpp, FEXCore). */
+ * Other hosts implement guest_cpu.h in libdccpu.so (cpu/guest_cpu_fex.cpp, FEXCore). */
 #define _GNU_SOURCE
 #include "guest_cpu.h"
 #if defined(GUEST_CPU_NATIVE)
@@ -84,5 +84,5 @@ uintptr_t guest_cpu_host_pc(const void *ucontext) { return (uintptr_t)((const uc
 int guest_cpu_handle_fault(int sig, siginfo_t *info, void *ucontext) { (void)sig; (void)info; (void)ucontext; return 0; }
 #endif
 #else
-typedef int runtime_cpu_unused; /* guest_cpu.h is implemented by libbbcpu.so (cpu/) */
+typedef int runtime_cpu_unused; /* guest_cpu.h is implemented by libdccpu.so (cpu/) */
 #endif

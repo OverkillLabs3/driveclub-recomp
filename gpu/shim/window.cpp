@@ -1,4 +1,4 @@
-// bbport: SDL3 window for the Vulkan swapchain (X11 or Wayland).
+// SDL3 window for the Vulkan swapchain (X11 or Wayland).
 #include <cstdlib>
 #include <cstring>
 #include <SDL3/SDL.h>
@@ -11,12 +11,12 @@
 #include "common/assert.h"
 #include "common/logging/log.h"
 #include "sdl_window.h"
-#include "bbport_overlay.h"
-#include "bbport_prompts.h"
+#include "overlay.h"
+#include "prompts.h"
 
 #ifdef __APPLE__
 namespace {
-// bbport: the game's 16:9 picture keeps its shape whatever the window or screen. The presenter letterboxes the
+// the game's 16:9 picture keeps its shape whatever the window or screen. The presenter letterboxes the
 // frame inside the swapchain image (FitImage), but Core Animation then scales that image to the view's layer and by
 // default stretches it to fill: while a resize, a switch to full screen on a 16:10 MacBook panel or a move between
 // displays leaves the swapchain at the old size, the picture was squashed. The layer now scales with the aspect
@@ -46,19 +46,19 @@ void KeepLayerAspect(void* layer) {
 namespace Frontend {
 
 /// The buttons a controller has, for its prompts: SDL's type, by vendor and product.
-static BbPrompts::Device PadDevice(SDL_JoystickID id) {
+static DcPrompts::Device PadDevice(SDL_JoystickID id) {
     switch (SDL_GetGamepadTypeForID(id)) {
     case SDL_GAMEPAD_TYPE_PS3:
     case SDL_GAMEPAD_TYPE_PS4:
     case SDL_GAMEPAD_TYPE_PS5:
-        return BbPrompts::PlayStation;
+        return DcPrompts::PlayStation;
     case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO:
     case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
     case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT:
     case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR:
-        return BbPrompts::Switch;
+        return DcPrompts::Switch;
     default:
-        return BbPrompts::Xbox; // Xbox, and the many controllers that copy its buttons
+        return DcPrompts::Xbox; // Xbox, and the many controllers that copy its buttons
     }
 }
 
@@ -66,7 +66,7 @@ WindowSDL::WindowSDL(s32 width_, s32 height_, const char* title) : width{width_}
     // Gamepads are sampled by runtime_pad.c; their events are pumped here with the window's.
     // RAWINPUT backend is required for Xbox impulse trigger rumble (SDL_RumbleGamepadTriggers).
     // The hint must be set before SDL initialises the gamepad subsystem.
-    { const char *_at = std::getenv("BB_ADAPTIVE_TRIGGERS"), *_it = std::getenv("BB_IMPULSE_TRIGGERS");
+    { const char *_at = std::getenv("DC_ADAPTIVE_TRIGGERS"), *_it = std::getenv("DC_IMPULSE_TRIGGERS");
       if ((_at && *_at && *_at != '0') || (_it && *_it && *_it != '0')) SDL_SetHint(SDL_HINT_JOYSTICK_RAWINPUT, "1"); }
     if (!SDL_InitSubSystem(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
         UNREACHABLE_MSG("Failed to initialize SDL video: {}", SDL_GetError());
@@ -86,7 +86,7 @@ WindowSDL::WindowSDL(s32 width_, s32 height_, const char* title) : width{width_}
     SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_VULKAN_BOOLEAN, true);
     SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_HIGH_PIXEL_DENSITY_BOOLEAN, true);
 #endif
-    const char* fullscreen = std::getenv("BB_FULLSCREEN");
+    const char* fullscreen = std::getenv("DC_FULLSCREEN");
     SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_FULLSCREEN_BOOLEAN, fullscreen && fullscreen[0] == '1');
     base_title = title;
     window = SDL_CreateWindowWithProperties(props);
@@ -159,11 +159,11 @@ void WindowSDL::UpdateTextTitle() {
     const std::string title = text_active ? base_title + " \u2014 " + text_prompt + ": " + text + "_  (Enter = OK, Esc = cancel)"
                                           : base_title;
     SDL_SetWindowTitle(window, title.c_str());
-    BbOverlay::SetTextEntry(text_active, text_prompt, text);
+    DcOverlay::SetTextEntry(text_active, text_prompt, text);
 }
 
 bool WindowSDL::PollEvents() {
-    BbOverlay::UpdateMouseCapture(window);
+    DcOverlay::UpdateMouseCapture(window);
     {
         std::scoped_lock lock{text_mutex};
         if (text_requested) { // SDL text input must be toggled from the window thread
@@ -174,7 +174,7 @@ bool WindowSDL::PollEvents() {
         }
     }
     if (!text_active) {
-        BbOverlay::UpdateTextInput(window);
+        DcOverlay::UpdateTextInput(window);
     }
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
@@ -205,25 +205,25 @@ bool WindowSDL::PollEvents() {
             UpdateTextTitle();
             continue;
         }
-        if (BbOverlay::HandleEvent(event)) {
+        if (DcOverlay::HandleEvent(event)) {
             continue;
         }
         switch (event.type) {
         case SDL_EVENT_KEY_DOWN:
-            if (!event.key.repeat) BbPrompts::OnInput(BbPrompts::Keyboard);
+            if (!event.key.repeat) DcPrompts::OnInput(DcPrompts::Keyboard);
             break;
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
         case SDL_EVENT_MOUSE_MOTION:
-            BbPrompts::OnInput(BbPrompts::Keyboard);
+            DcPrompts::OnInput(DcPrompts::Keyboard);
             break;
         case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
-            BbPrompts::OnInput(PadDevice(event.gbutton.which));
+            DcPrompts::OnInput(PadDevice(event.gbutton.which));
             break;
         case SDL_EVENT_GAMEPAD_ADDED:
-            BbPrompts::OnControllerConnected(PadDevice(event.gdevice.which));
+            DcPrompts::OnControllerConnected(PadDevice(event.gdevice.which));
             break;
         case SDL_EVENT_GAMEPAD_AXIS_MOTION:
-            if (std::abs(int(event.gaxis.value)) > 16000) BbPrompts::OnInput(PadDevice(event.gaxis.which));
+            if (std::abs(int(event.gaxis.value)) > 16000) DcPrompts::OnInput(PadDevice(event.gaxis.which));
             break;
         case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
         case SDL_EVENT_WINDOW_RESIZED: {
@@ -241,7 +241,7 @@ bool WindowSDL::PollEvents() {
             break;
         }
     }
-    BbPrompts::Apply();
+    DcPrompts::Apply();
     return is_open;
 }
 
