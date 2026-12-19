@@ -214,6 +214,7 @@ Presenter::Presenter(Frontend::WindowSDL& window_, AmdGpu::Liverpool* liverpool_
 }
 
 Presenter::~Presenter() {
+    vk_shutting_down = true;
     rasterizer->GetUpscaler().SetFrameGenerator(nullptr);
 
     // Frame generation reads the frames and their generated images: drain it before them.

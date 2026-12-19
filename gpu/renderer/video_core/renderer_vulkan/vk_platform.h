@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <fmt/format.h>
 
 #include "common/assert.h"
@@ -51,8 +52,16 @@ void SetObjectName(vk::Device device, const HandleType& handle, const char* form
     SetObjectName(device, handle, debug_name);
 }
 
+/// Set once the game has exited: a driver that answers with an error from then on (AMD's Windows driver
+/// returns ErrorUnknown after the last frame) must not turn a clean exit into an abort.
+inline std::atomic<bool> vk_shutting_down{false};
+
 template <StringLiteral msg = "">
 static void Check(vk::Result r) {
+    if (r != vk::Result::eSuccess && vk_shutting_down.load(std::memory_order_relaxed)) {
+        LOG_WARNING(Render_Vulkan, "vk::Result={} at shutdown", vk::to_string(r));
+        return;
+    }
     if constexpr (msg.len <= 1) {
         ASSERT_MSG(r == vk::Result::eSuccess, "vk::Result={}", vk::to_string(r));
     } else {
@@ -63,6 +72,10 @@ static void Check(vk::Result r) {
 
 template <StringLiteral msg = "", typename T>
 static T Check(vk::ResultValue<T> r) {
+    if (r.result != vk::Result::eSuccess && vk_shutting_down.load(std::memory_order_relaxed)) {
+        LOG_WARNING(Render_Vulkan, "vk::Result={} at shutdown", vk::to_string(r.result));
+        return std::move(r.value);
+    }
     if constexpr (msg.len <= 1) {
         ASSERT_MSG(r.result == vk::Result::eSuccess, "vk::Result={}", vk::to_string(r.result));
     } else {
