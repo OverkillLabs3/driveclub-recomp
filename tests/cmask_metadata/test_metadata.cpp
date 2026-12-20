@@ -20,6 +20,26 @@ int main(int argc, char** argv) {
     Map entries;
     std::atomic<std::uint64_t> gen{7};
     constexpr std::uint64_t a = 0x400655f000;
+    // Mirror depth can reuse a color metadata address before or after a CPU upload.
+    for (bool upload : {false, true}) {
+        Map reused;
+        std::atomic<std::uint64_t> generation{0};
+        Register(meta, reused, a, Entry{Kind::CMask, 0}, Kind::CMask, Kind::Revoked);
+        if (upload) {
+            assert(Revoke(meta, reused, a, std::uint64_t{4096}, Kind::CMask,
+                          Kind::Revoked, generation).count == 1);
+        }
+        const Kind previous = upload ? Kind::Revoked : Kind::CMask;
+        const Entry depth{Kind::HTile, 2};
+        Register(meta, reused, a, depth, Kind::CMask, Kind::Revoked);
+        assert(reused.at(a).type == previous);
+        assert(Register(meta, reused, a, depth, Kind::CMask, Kind::Revoked, true) == previous);
+        assert(reused.at(a).type == Kind::HTile && reused.at(a).clear_mask == 2);
+        assert(Clear(meta, reused, a, Kind::Revoked));
+        assert(!Register(meta, reused, a, depth, Kind::CMask, Kind::Revoked, true));
+        Register(meta, reused, a, Entry{Kind::CMask, 0}, Kind::CMask, Kind::Revoked);
+        assert(reused.at(a).type == Kind::HTile && Cleared(meta, reused, a, 0, Kind::Revoked));
+    }
     Register(meta, entries, a, Entry{Kind::CMask, -2}, Kind::CMask,
              Kind::Revoked);
     Register(meta, entries, a + 64, Entry{Kind::FMask, -3}, Kind::CMask,
