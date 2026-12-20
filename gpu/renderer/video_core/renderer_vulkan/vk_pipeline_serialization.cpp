@@ -36,6 +36,7 @@ static u32 ShaderBinaryVersion() {
             build = build * 31u + static_cast<u8>(*c);
         }
         const u32 flags = (84u << 16) +
+               (std::getenv("DC_VR_SHIFT_INFINITE") ? 128u : 0u) +
                (DcSettings::Get().startup_texture_repetition ? 1024u : 0u) +
                (nan && std::atoi(nan) != 0 ? 1u : 0u) +
                (undef && std::atoi(undef) != 0 ? 2u : 0u) +

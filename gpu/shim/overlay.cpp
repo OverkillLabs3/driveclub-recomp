@@ -22,6 +22,7 @@
 
 #include <SDL3/SDL.h>
 #include "settings.h"
+#include "vr.h"
 #include "neural_settings.h"
 #include "safe_start.h"
 #include "imgui.h"
@@ -1068,7 +1069,9 @@ bool CapturesInput() {
 }
 bool ExitDialogAvailable() {
     std::scoped_lock lock{imgui_mutex};
-    return initialized && !text_entry_active && !menu_open;
+    // VR: the overlay is drawn on the window only, after the headset's copy: in the headset the dialog would be
+    // invisible and still take the pad. The root menu's back button does what it did before the dialog.
+    return initialized && !text_entry_active && !menu_open && !DcVr::Active();
 }
 
 void SetTextEntry(bool active, const std::string& prompt, const std::string& text) {

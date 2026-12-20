@@ -27,6 +27,7 @@
 #include "video_core/renderer_vulkan/vk_dlss.h"
 #include "video_core/renderer_vulkan/vk_neural_rendering.h"
 #include "video_core/renderer_vulkan/vk_streamline_fg.h"
+#include "vr.h"
 
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
@@ -330,6 +331,8 @@ vk::UniqueInstance CreateInstance(Frontend::WindowSystemType window_type, bool e
         dlss->AppendInstanceExtensions(extensions);
     }
     NeuralRendering::AppendInstanceExtensions(extensions);
+    // VR (off unless asked for): the OpenXR runtime's instance extensions.
+    DcVr::AppendInstanceExtensions(extensions);
 
     const vk::ApplicationInfo application_info = {
         .pApplicationName = "DriveClub",
