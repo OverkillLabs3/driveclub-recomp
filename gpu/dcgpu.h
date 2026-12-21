@@ -1,7 +1,7 @@
 /* C interface of the GPU library (gpu/): the original Liverpool/Vulkan video core,
  * GnmDriver, VideoOut and kernel event queues, adapted to the native loader. */
-#ifndef BBGPU_H
-#define BBGPU_H
+#ifndef DCGPU_H
+#define DCGPU_H
 #include <stdint.h>
 #ifdef __cplusplus
 extern "C" {

@@ -426,7 +426,7 @@ uint32_t findMemoryTypeIndex(
     vkGetPhysicalDeviceMemoryProperties(physicalDevice, &memProperties);
 
     uint32_t bestCandidate = UINT32_MAX;
-    // bbport: a device-local type the CPU can see too, for GPUs without any other (unified memory: Adreno with
+    // a device-local type the CPU can see too, for GPUs without any other (unified memory: Adreno with
     // Turnip, Mali, Apple, integrated GPUs). Upstream skipped them all there, and FSR 3.1 could not create its
     // first image on the AYN Odin 3.
     uint32_t visibleFallback = UINT32_MAX;
@@ -1619,7 +1619,7 @@ FfxErrorCode CreateBackendContextVK(FfxInterface* backendInterface, FfxEffect ef
         vkEnumerateDeviceExtensionProperties(backendContext->physicalDevice, nullptr, &backendContext->numDeviceExtensions, backendContext->extensionProperties);
 
         // create a global descriptor pool to hold all descriptors we'll need
-        // bbport: every pipeline allocates FFX_MAX_QUEUED_FRAMES * MAX_PIPELINE_USAGE_PER_FRAME sets of its own layout
+        // every pipeline allocates FFX_MAX_QUEUED_FRAMES * MAX_PIPELINE_USAGE_PER_FRAME sets of its own layout
         // from this pool, and a layout holds at most a dozen descriptors of a type (FSR 3.1's upscaler: 10 pipelines,
         // 40 sampled and 28 storage images, 12 uniform buffers in all; its frame generation: 18 pipelines, at most 12
         // of a type in one). Upstream sized each type for FFX_MAX_RESOURCE_COUNT (512) descriptors per set: 2 million

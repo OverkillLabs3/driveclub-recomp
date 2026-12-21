@@ -211,11 +211,11 @@ file(GLOB SHIM_SOURCES CONFIGURE_DEPENDS shim/*.cpp shim/*/*.cpp)
 # Windows: a DLL cannot leave the runtime_* symbols for DriveClubGame.exe to resolve, so the
 # library is static there and linked into the executable.
 if (WIN32)
-    set(BBGPU_KIND STATIC)
+    set(DCGPU_KIND STATIC)
 else()
-    set(BBGPU_KIND SHARED)
+    set(DCGPU_KIND SHARED)
 endif()
-add_library(dcgpu ${BBGPU_KIND} ${VIDEO_CORE} ${RECOMPILER} ${COMMON} ${SHIM_SOURCES}
+add_library(dcgpu ${DCGPU_KIND} ${VIDEO_CORE} ${RECOMPILER} ${COMMON} ${SHIM_SOURCES}
     renderer/core/libraries/gnmdriver/gnmdriver.cpp
     renderer/core/libraries/videoout/driver.cpp renderer/core/libraries/videoout/video_out.cpp
     renderer/core/libraries/kernel/equeue.cpp ${AVPLAYER}
@@ -229,10 +229,10 @@ find_package(Protobuf CONFIG QUIET)
 if (NOT Protobuf_FOUND)
     find_package(Protobuf REQUIRED)
     if (NOT TARGET protobuf::libprotobuf)
-        list(GET Protobuf_LIBRARIES 0 BBPROTOBUF_LIBRARY)
+        list(GET Protobuf_LIBRARIES 0 DCPROTOBUF_LIBRARY)
         add_library(protobuf::libprotobuf UNKNOWN IMPORTED)
         set_target_properties(protobuf::libprotobuf PROPERTIES
-            IMPORTED_LOCATION "${BBPROTOBUF_LIBRARY}"
+            IMPORTED_LOCATION "${DCPROTOBUF_LIBRARY}"
             INTERFACE_INCLUDE_DIRECTORIES "${Protobuf_INCLUDE_DIRS}")
     endif()
     if (NOT TARGET protobuf::protoc)

@@ -7,7 +7,7 @@ index 76ca788..705ca0f 100644
  	void addCommand(MVKCommand* command);
  
 +	/**
-+	 * bbport: when commands are encoded as they are added (immediate prefill) and the command buffer is not
++	 * when commands are encoded as they are added (immediate prefill) and the command buffer is not
 +	 * reusable, applies the push descriptor writes to the encoder directly from the caller's structures and returns
 +	 * true. Otherwise returns false, and the caller records an MVKCmdPushDescriptorSet as usual. The command would
 +	 * only have deep-copied the writes into heap arrays, encoded them at once and freed them again.
@@ -22,7 +22,7 @@ index 76ca788..705ca0f 100644
  	/** Returns the command encoder state. */
  	MVKCommandEncoderState& getState() { return _state; }
  
-+	/** bbport: how commands are encoded (MVKCommandBuffer::pushDescriptorSetImmediately). */
++	/** how commands are encoded (MVKCommandBuffer::pushDescriptorSetImmediately). */
 +	MVKPrefillMetalCommandBuffersStyle getPrefillStyle() const { return _prefillStyle; }
 +
  	/** Returns the Vulkan graphics encoder state. */
@@ -64,7 +64,7 @@ index b15fe5e..18fede6 100644
  
  	MVKTraceVulkanCallStart();
 -    MVKAddCmd(PushDescriptorSet, commandBuffer, pipelineBindPoint, layout, set, descriptorWriteCount, pDescriptorWrites);
-+	// bbport: encode at once from the caller's writes when the command buffer encodes as commands are added.
++	// encode at once from the caller's writes when the command buffer encodes as commands are added.
 +	if ( !MVKCommandBuffer::getMVKCommandBuffer(commandBuffer)->pushDescriptorSetImmediately(pipelineBindPoint, layout, set, descriptorWriteCount, pDescriptorWrites) ) {
 +		MVKAddCmd(PushDescriptorSet, commandBuffer, pipelineBindPoint, layout, set, descriptorWriteCount, pDescriptorWrites);
 +	}

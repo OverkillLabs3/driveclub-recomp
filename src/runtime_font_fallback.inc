@@ -23,14 +23,14 @@ typedef struct {
     size_t size;
     int ready;
     int tried;
-} BBFontFallback;
+} DcFontFallback;
 
 typedef struct {
     const stbtt_fontinfo *info; /* face the glyph actually came from */
     int glyph;
 } DcGlyphChoice;
 
-static BBFontFallback dc_fallback;
+static DcFontFallback dc_fallback;
 static pthread_mutex_t dc_fallback_lock = PTHREAD_MUTEX_INITIALIZER;
 
 /* Ordered by CJK coverage: the simplified-Chinese faces first, then the generic Asian ones.
@@ -60,7 +60,7 @@ static unsigned char *dc_read_font_file(const char *path, size_t *out_size) {
     return data;
 }
 
-static int dc_fallback_open(const char *host_path, BBFontFallback *fb) {
+static int dc_fallback_open(const char *host_path, DcFontFallback *fb) {
     size_t size = 0;
     unsigned char *data = dc_read_font_file(host_path, &size);
     if (!data) return 0;
@@ -74,7 +74,7 @@ static int dc_fallback_open(const char *host_path, BBFontFallback *fb) {
 
 /* Loaded once, on the first missing glyph. Never freed for the life of the process: font handles
  * keep pointers into the face, and the game closes fonts independently of this shared copy. */
-static void dc_fallback_load(BBFontFallback *fb) {
+static void dc_fallback_load(DcFontFallback *fb) {
     static const char *guests[] = { DC_FONT_FALLBACK_GUESTS };
     const char *override = getenv("DC_FONT_CJK_FALLBACK");
     if (override && override[0]) {
@@ -117,7 +117,7 @@ static void dc_fallback_load(BBFontFallback *fb) {
     printf("Runtime: no CJK fallback font found (set DC_FONT_CJK_FALLBACK to a CJK .ttf)\n");
 }
 
-static const BBFontFallback *dc_fallback_get(void) {
+static const DcFontFallback *dc_fallback_get(void) {
     /* CJK text asks for thousands of glyphs per frame: stay off the mutex once loaded. */
     if (__atomic_load_n(&dc_fallback.tried, __ATOMIC_ACQUIRE)) return &dc_fallback;
     pthread_mutex_lock(&dc_fallback_lock);
@@ -139,7 +139,7 @@ static DcGlyphChoice dc_glyph_choose(const stbtt_fontinfo *primary, uint32_t cod
     c.info = primary;
     c.glyph = stbtt_FindGlyphIndex(primary, (int)code);
     if (c.glyph) return c;
-    const BBFontFallback *fb = dc_fallback_get();
+    const DcFontFallback *fb = dc_fallback_get();
     if (fb->ready) {
         int glyph = stbtt_FindGlyphIndex(&fb->info, (int)code);
         if (glyph) { c.info = &fb->info; c.glyph = glyph; }

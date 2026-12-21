@@ -184,7 +184,7 @@ struct FfxFsr4VkContext {
     VkBool32  dotProductSupported;
     VkBool32  computeDerivativesSupported;
 
-    /* bbport: BB_FSR4_PROFILE=1 - GPU time per pass (timestamps around each
+    /* DC_FSR4_PROFILE=1 - GPU time per pass (timestamps around each
      * dispatch, read back when the frame retires, printed every 300 frames). */
     VkQueryPool profPool;
     float       profPeriodNs;
@@ -636,7 +636,7 @@ static VkFormat toVkFmt(FfxSurfaceFormat f)
 
 // ── pipeline creation ─────────────────────────────────────────────────────────
 
-/* bbport: BB_FSR4_STATS=1 (the device must enable pipelineExecutableInfo) prints the
+/* DC_FSR4_STATS=1 (the device must enable pipelineExecutableInfo) prints the
  * driver's statistics of each pass: registers, spills, instruction counts. */
 static void printPipelineStats(FfxFsr4VkContext* c, uint32_t passIdx, VkPipeline pipeline)
 {
@@ -750,7 +750,7 @@ static VkResult mkPipeline(FfxFsr4VkContext* c, uint32_t passIdx, VkPipe* out)
     cpci.stage.pName=blob->entryPoint ? blob->entryPoint : "main";
     cpci.layout=out->layout;
 
-    const char* statsEnv = getenv("BB_FSR4_STATS");
+    const char* statsEnv = getenv("DC_FSR4_STATS");
     const int stats = statsEnv && statsEnv[0] == '1';
     if (stats) cpci.flags |= VK_PIPELINE_CREATE_CAPTURE_STATISTICS_BIT_KHR;
     r = vkCreateComputePipelines(c->dev, VK_NULL_HANDLE, 1, &cpci, c->alloc, &out->pipeline);
@@ -1784,7 +1784,7 @@ VkResult ffxFsr4VkCreateContext(const FfxFsr4VkCreateInfo* ci, FfxInterface* out
     sci.maxLod=VK_LOD_CLAMP_NONE;
     r=vkCreateSampler(c->dev,&sci,c->alloc,&c->linearSampler);
     {
-        const char* prof = getenv("BB_FSR4_PROFILE");
+        const char* prof = getenv("DC_FSR4_PROFILE");
         if (r == VK_SUCCESS && prof && prof[0] == '1') {
             VkPhysicalDeviceProperties props;
             vkGetPhysicalDeviceProperties(c->phys, &props);
