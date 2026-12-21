@@ -53,6 +53,7 @@ Saves, settings and logs are in `~/Library/Application Support/driveclub-recomp`
 - About 60 FPS at 4K in the heaviest scenes on our test PC (RTX 5070 Ti, Ryzen 7 5800X3D), higher in lighter ones, with an unlocked frame rate option in the launcher that keeps the game at its normal speed
 - Runs on NVIDIA, AMD and Intel graphics through Vulkan, with Resizable BAR used automatically where the driver allows it
 - Frame generation with DLSS or FSR 3.1, and HDR output
+- **VR:** play in an OpenXR headset (Quest through Virtual Desktop or Link, SteamVR). Your head moves the camera in the cockpit, bonnet, bumper, dash and chase views, with real stereo in two modes. See the [VR section](#vr)
 - Keyboard racing layout and any gamepad (Xbox, PlayStation, Switch Pro, 8BitDo)
 - Steering wheels with force feedback from the car's tyre physics, pedals with clutch, an H-pattern shifter and a USB handbrake
 - DLC content (add-on cars, bikes, tours and livery decals) can be unlocked from the launcher, built from your own game files. Cars you earn by playing still unlock through normal progression
@@ -158,6 +159,16 @@ Place [MFG Unlocker 1.7.3](https://github.com/dashdogy/MFG-Unlocker/releases/tag
 
 The experimental RTX 20/30 path requires a [Streamline-enabled build](BUILDING.md#game-runtime). Copy `sl.interposer.dll`, `sl.common.dll`, `sl.dlss_g.dll`, `sl.pcl.dll`, `sl.reflex.dll` and `nvngx_dlssg.dll` from Streamline 2.14.16 to `runtime/streamline/`. Match the game output aspect ratio to the window or fullscreen display. This Vulkan path has been verified on RTX 4050. RTX 20/30 hardware testing is pending.
 
+## VR
+
+Play DriveClub in an OpenXR headset. It is off by default; with it off nothing VR-related is loaded.
+- **Head tracking in every car camera.** Cockpit, bonnet, bumper, dash and chase views follow your head: turn, lean and look around the pillars.
+- **Real stereo, two modes.** **True stereo** draws both eyes in every frame; **AFR** draws alternate frames from the left and the right eye and needs about 90-100 FPS.
+- **The HUD is a panel of its own**, fixed ahead of the seat. Menus, loading screens and the other cameras are shown on a still screen in front of you.
+- **Picture controls** in the launcher's **VR** tab: headset picture scale, foveated rendering, anti-aliasing for VR (TAA, SMAA or DLSS), glow and exposure, head smoothing and the seat position.
+
+Start your headset's PC link first (Virtual Desktop, SteamVR or Meta Link) and put the headset on. The release includes the OpenXR loader and a `VR` folder with the full guide, a quick start and an example `vr.ini`. Tested on a Quest 2 through Virtual Desktop and SteamVR, DriveClub 1.28. It is experimental: the first minutes of True stereo compile shaders and stutter more.
+
 ## Settings
 The window that opens when you start `DriveClub.exe` has every setting. Press **Play** to save them; they are kept for later starts.
 
@@ -211,8 +222,8 @@ Benchmark: result mode=TimeTrial track=canada_road_circuit_02_n car=fe_458 tod=1
 A second line, `Benchmark: ran render=... output=... fps_limit=... aa=...`, lists the settings the game ran with, read by the game itself (the render and output sizes from its own memory). The keys and their values are listed at the top of [src/runtime_benchmark.c](src/runtime_benchmark.c).
 
 ## Known issues
-- **Some reflections are too bright**, for example rain drops on the side window and the paint on cars on the stage select screen.
-- **Anti-aliasing:** fast cars can leave a faint trail, because cars have no motion data of their own yet.
+- **Reflections can flicker or look washed out** in some scenes.
+- **Anti-aliasing:** FSR 4.1 can leave ghosting behind fast objects on some Radeon cards.
 - **Static (faster)** stops reflections and rain on the glass from updating.
 - **The processor is the limit.** Heavy scenes (many cars, trees and rain) drop frames first on slower CPUs.
 - **First play builds shaders:** short stutters in the first minutes until they are cached. This gets better on later runs.
