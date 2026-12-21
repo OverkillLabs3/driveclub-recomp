@@ -96,6 +96,21 @@ cp packaging/dlss/NVIDIA-DLSS-LICENSE.txt packaging/dlss/dlss_bridge-LICENSE.txt
 # (the launcher shows the option only when runtime/nvngx_dlssnr.dll exists).
 cp packaging/nr_bin/driveclub_nr_nvngx.dll "$OUT/runtime/"
 cp gpu/nr_bridge/LICENSE.txt "$OUT/licenses/nr_bridge-LICENSE.txt"
+# VR (OpenXR): the loader the game finds next to DriveClubGame.exe, its licence, SMAA's, and the VR guide. The loader is the
+# Khronos release build (Apache-2.0): OPENXR_LOADER=<folder> holds openxr_loader.dll and its LICENSE file (default
+# packaging/vr/loader). The VR settings file is shipped as vr.ini.example: a vr.ini next to the game turns VR on by itself.
+OPENXR_SRC="${OPENXR_LOADER:-packaging/vr/loader}"
+if [ ! -f "$OPENXR_SRC/openxr_loader.dll" ] || [ ! -f "$OPENXR_SRC/LICENSE" ]; then
+  echo "The OpenXR loader is missing: $OPENXR_SRC/openxr_loader.dll and $OPENXR_SRC/LICENSE (set OPENXR_LOADER)." >&2
+  exit 1
+fi
+cp "$OPENXR_SRC/openxr_loader.dll" "$OUT/runtime/"
+cp "$OPENXR_SRC/LICENSE" "$OUT/licenses/OpenXR-loader-LICENSE.txt"
+cp gpu/third_party/smaa/LICENSE.txt "$OUT/licenses/SMAA-LICENSE.txt"
+mkdir -p "$OUT/VR"
+cp packaging/vr/README.md "$OUT/VR/README.md"
+cp "packaging/vr/VR QUICK START.txt" "$OUT/VR/VR QUICK START.txt"
+cp packaging/vr/vr.ini "$OUT/VR/vr.ini.example"
 # The community server is GPL-2.0 software: its licence and where its source is.
 [ -f "$SERVER_BIN/LICENSE" ] && cp "$SERVER_BIN/LICENSE" "$OUT/licenses/driveclub-server-LICENSE.txt"
 printf 'The program in the server folder is the DriveClub community server, GPL-2.0.
