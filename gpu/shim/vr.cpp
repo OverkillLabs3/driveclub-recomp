@@ -2616,6 +2616,10 @@ bool Active() {
     return active.load(std::memory_order_relaxed);
 }
 
+void ForceSmaa() {
+    smaa_key = 1;
+}
+
 static std::atomic<uint32_t> headset_hz{0};
 
 uint32_t HeadsetHz() {

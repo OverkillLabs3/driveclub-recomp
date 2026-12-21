@@ -966,8 +966,14 @@ void DriveAA::Reconstruct(VideoCore::ImageId color_id, VideoCore::ImageId depth_
     const bool want_dlss = DcSettings::Get().aa_mode == DcSettings::AaDlss;
     Dlss* dlss = want_dlss ? Dlss::Get() : nullptr;
     if (want_dlss && (!dlss || !dlss->Available())) {
-        std::puts("Anti-aliasing: DLSS is not available; using FSR 3.1");
-        DcSettings::Get().aa_mode = DcSettings::AaFsr3;
+        if (DcVr::Wanted()) {
+            std::puts("Anti-aliasing: DLSS is not available; using SMAA (VR)");
+            DcSettings::Get().aa_mode = DcSettings::AaOff;
+            DcVr::ForceSmaa();
+        } else {
+            std::puts("Anti-aliasing: DLSS is not available; using FSR 3.1");
+            DcSettings::Get().aa_mode = DcSettings::AaFsr3;
+        }
         reset = true;
         return;
     }
@@ -1396,8 +1402,14 @@ void DriveAA::Reconstruct(VideoCore::ImageId color_id, VideoCore::ImageId depth_
         }
         reset = reset || any_new;
         if (!ok) {
-            std::puts("Anti-aliasing: DLSS failed; using FSR 3.1");
-            DcSettings::Get().aa_mode = DcSettings::AaFsr3;
+            if (DcVr::Wanted()) {
+                std::puts("Anti-aliasing: DLSS failed; using SMAA (VR)");
+                DcSettings::Get().aa_mode = DcSettings::AaOff;
+                DcVr::ForceSmaa();
+            } else {
+                std::puts("Anti-aliasing: DLSS failed; using FSR 3.1");
+                DcSettings::Get().aa_mode = DcSettings::AaFsr3;
+            }
             reset = true;
             return;
         }

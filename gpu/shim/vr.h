@@ -22,6 +22,9 @@ extern std::mutex* g_queue_mutex;
 bool Wanted();
 /// A headset session exists: the per-frame entry points have work to do.
 bool Active();
+/// Turns the VR picture's own SMAA on: what the game's anti-aliasing falls back to in VR when DLSS cannot run
+/// (FSR 3.1 is not made for the two-eye picture).
+void ForceSmaa();
 /// The headset's refresh rate (from its frame timing), 0 before its first frame or without a headset.
 uint32_t HeadsetHz();
 /// The game's frame limit in VR: the headset's rate, or half of it (vr.ini half_rate = 1, the , key): each frame then
