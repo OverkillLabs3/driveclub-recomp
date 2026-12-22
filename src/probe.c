@@ -1258,7 +1258,12 @@ static void apply_raindrop_resolution(unsigned char *image, uint64_t size) {
     const char *res_env = getenv("DC_RAINDROP_RES");
     const int scale = res_env && *res_env ? atoi(res_env) : 2;
     const char *fmt_env = getenv("DC_RAINDROP_HQ_FMT");
-    const int hq_fmt = fmt_env && *fmt_env ? atoi(fmt_env) : 0;
+    int hq_fmt = fmt_env && *fmt_env ? atoi(fmt_env) : 0;
+    if (hq_fmt == 2 && (scale == 2 || scale == 4)) {
+        /* A 16-bit normal map at 4096x2048 runs the game's heap dry while it loads (crash at +0x67894a). */
+        printf("Raindrops: 16-bit normals do not fit the game's memory at 4096x2048; using 8-bit\n");
+        hq_fmt = 1;
+    }
     if ((scale != 2 && scale != 4) && hq_fmt <= 0) return;
     if (size < 0x617af2) return;
 

@@ -1904,7 +1904,7 @@ void BuildModel() {
                               L"Bit depth of the windscreen droplet normal map.\n"
                               L"\x2022 Game (5-6-5): PS4's 16-bit R5G6B5 format.\n"
                               L"\x2022 High (8-bit): R8G8B8A8 for smoother refraction gradients.\n"
-                              L"\x2022 Ultra (16-bit): R16G16B16A16 for maximum refraction precision.",
+                              L"\x2022 Ultra (16-bit): R16G16B16A16 for maximum refraction precision. With the higher droplet resolution it runs as 8-bit: 16-bit does not fit the game's memory there.",
                               {L"Game (5-6-5)", L"High (8-bit)", L"Ultra (16-bit)"}, {"@raindrop_normal_fmt", "", ""}, 0);
   g_sample_locations = toggle(L"Exact 2x2 rain sampling",
                               L"Uses Vulkan programmable sample locations so the 4x MSAA windscreen rain pass matches PS4's exact 2x2 subpixel grid.\n"
