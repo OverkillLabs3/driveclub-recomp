@@ -159,8 +159,56 @@ int main(int argc, char** argv) {
     Register(meta, entries, a + 64, Entry{Kind::CMask}, Kind::CMask,
              Kind::Revoked);
     assert(entries.at(a + 64).type == Kind::FMask);
+    // Page-aligned HTILE that replaced a revoked CMask must itself be revoked
+    // when a later CPU upload reuses that address (race re-entry regression from #444).
+    {
+        Map reused;
+        std::atomic<std::uint64_t> generation{0};
+        Register(meta, reused, a, Entry{Kind::CMask, -2}, Kind::CMask, Kind::Revoked);
+        assert(Revoke(meta, reused, a, std::uint64_t{4096}, Kind::CMask, Kind::Revoked,
+                      generation, Kind::HTile)
+                   .count == 1);
+        assert(Register(meta, reused, a, Entry{Kind::HTile, 0}, Kind::CMask, Kind::Revoked,
+                        true) == Kind::Revoked);
+        assert(Query(meta, reused, a, Kind::Revoked) == Kind::HTile);
+        // Evicting the old colour target must not wipe the live HTILE now at `a`.
+        EraseOwned(meta, reused, a, std::uint64_t{0}, std::uint64_t{0}, Kind::CMask,
+                   Kind::FMask, Kind::HTile, Kind::Revoked);
+        assert(Query(meta, reused, a, Kind::Revoked) == Kind::HTile);
+        // Sub-page HTILE sharing a page with CPU data is preserved (like #438 for CMask).
+        const auto sub_htile = a + 0x2800;
+        Register(meta, reused, sub_htile, Entry{Kind::HTile, -1}, Kind::CMask, Kind::Revoked);
+        assert(Revoke(meta, reused, a + 0x2000, std::uint64_t{4096}, Kind::CMask,
+                      Kind::Revoked, generation, Kind::HTile)
+                   .count == 0);
+        assert(Query(meta, reused, sub_htile, Kind::Revoked) == Kind::HTile);
+        // Page-aligned CPU upload over `a` revokes (erases) the stale HTILE idempotently.
+        const auto gen_before = generation.load();
+        const auto rev = Revoke(meta, reused, a, std::uint64_t{4096}, Kind::CMask,
+                                Kind::Revoked, generation, Kind::HTile);
+        assert(rev.count == 1 && rev.first == a && generation == gen_before + 1);
+        assert(!Query(meta, reused, a, Kind::Revoked));
+        assert(!Clear(meta, reused, a, Kind::Revoked));
+        assert(Revoke(meta, reused, a, std::uint64_t{4096}, Kind::CMask, Kind::Revoked,
+                      generation, Kind::HTile)
+                   .count == 0 &&
+               generation == gen_before + 1);
+        // Subsequent CMask registration gets fresh clear state; evicting an old depth target
+        // must not wipe it.
+        Register(meta, reused, a, Entry{Kind::CMask, -1}, Kind::CMask, Kind::Revoked);
+        assert(Query(meta, reused, a, Kind::Revoked) == Kind::CMask &&
+               reused.at(a).clear_mask == -1);
+        EraseOwned(meta, reused, std::uint64_t{0}, std::uint64_t{0}, a, Kind::CMask,
+                   Kind::FMask, Kind::HTile, Kind::Revoked);
+        assert(Query(meta, reused, a, Kind::Revoked) == Kind::CMask);
+        // Subsequent depth target re-registration still restores HTILE cleanly.
+        assert(Register(meta, reused, a, Entry{Kind::HTile, 2}, Kind::CMask, Kind::Revoked,
+                        true) == Kind::CMask);
+        assert(Query(meta, reused, a, Kind::Revoked) == Kind::HTile &&
+               reused.at(a).clear_mask == 2);
+    }
     std::puts("PASS: forced GC/deferred callback, two-thread leaf ordering, "
               "concurrent registry stress, tombstone queries, clear-state "
               "preservation, idempotent generation, RT restore, conservative "
-              "initialization boundary");
+              "initialization boundary, HTILE CPU revocation, kind-guarded erase");
 }

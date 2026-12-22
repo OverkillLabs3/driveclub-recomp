@@ -530,9 +530,9 @@ void TextureCache::SwapDepthForm(ImageId image_id, const ImageInfo& new_info) {
 
     // The metadata of the form that goes away is dropped, as when its image was freed.
     const auto& meta_info = image.info.meta_info;
-    DcCmaskMetadata::Erase(metadata_mutex, surface_metas,
-                           std::array<VAddr, 3>{meta_info.cmask_addr, meta_info.fmask_addr,
-                                                meta_info.htile_addr});
+    DcCmaskMetadata::EraseOwned(metadata_mutex, surface_metas, meta_info.cmask_addr,
+                                meta_info.fmask_addr, meta_info.htile_addr, MetaType::CMask,
+                                MetaType::FMask, MetaType::HTile, MetaType::CpuRevokedCMask);
 
     // Everything that belongs to the Vulkan image changes hands; the registration, page tracking,
     // usage, LRU entry and the CPU/GPU state of the memory stay with the registered image.
@@ -1713,9 +1713,9 @@ void TextureCache::DeleteImage(ImageId image_id) {
 
     // Remove any registered meta areas.
     const auto& meta_info = image.info.meta_info;
-    DcCmaskMetadata::Erase(metadata_mutex, surface_metas,
-                           std::array<VAddr, 3>{meta_info.cmask_addr, meta_info.fmask_addr,
-                                                meta_info.htile_addr});
+    DcCmaskMetadata::EraseOwned(metadata_mutex, surface_metas, meta_info.cmask_addr,
+                                meta_info.fmask_addr, meta_info.htile_addr, MetaType::CMask,
+                                MetaType::FMask, MetaType::HTile, MetaType::CpuRevokedCMask);
 
     {
         std::unique_lock lk{download_images_mutex};
@@ -1774,7 +1774,7 @@ void TextureCache::RevokeCmaskForCpuUpload(VAddr address, u64 size) {
     static_assert(sizeof(MetaType) == 4 && alignof(MetaType) == 4);
     static_assert(sizeof(MetaDataInfo) == 8 && alignof(MetaDataInfo) == 4);
     DcCmaskMetadata::Revoke(metadata_mutex, surface_metas, address, size, MetaType::CMask,
-                            MetaType::CpuRevokedCMask, registry_generation);
+                            MetaType::CpuRevokedCMask, registry_generation, MetaType::HTile);
 }
 
 } // namespace VideoCore
