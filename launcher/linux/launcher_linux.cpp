@@ -118,6 +118,7 @@ struct Settings {
   char name[64] = "Player";
   bool fullscreen = true;
   bool show_fps = false;
+  bool discord = true;
   bool show_pedals = false;
   int lock_horizon = 0;  // Off, Cockpit, All views
   int camera_shake = 100;
@@ -1023,6 +1024,7 @@ void LoadSettings() {
   }
   ParseBool(kv, "fullscreen", g.fullscreen);
   ParseBool(kv, "show_fps", g.show_fps);
+  ParseBool(kv, "discord", g.discord);
   ParseBool(kv, "show_pedals", g.show_pedals);
   ParseInt(kv, "lock_horizon", g.lock_horizon);
   ParseInt(kv, "camera_shake", g.camera_shake);
@@ -1275,6 +1277,7 @@ std::map<std::string, std::string> EnvironmentForLaunch() {
   if (g.reflex > 0) set("DC_REFLEX", g.reflex == 1 ? "on" : "boost");
   if (g.no_vibration) set("DC_VIBRATION", "0");
   if (g.no_mouse) set("DC_MOUSE_STEERING", "0");
+  if (!g.discord) set("DC_DISCORD", "0");
   if (g.triggers) {
     set("DC_ADAPTIVE_TRIGGERS", "1");
     set("DC_IMPULSE_TRIGGERS", "1");
@@ -1329,7 +1332,8 @@ void ApplyEnvironment(const std::map<std::string, std::string>& env) {
       "DC_ONLINE", "DC_COOP_SERVER", "DC_NP_LOCAL", "DC_PRESENT_THREAD", "DC_NEURAL",
       "DC_NR_CONFIG", "DC_FRAME_GEN_MULTIPLIER", "DC_FRAME_GEN_AUTO", "DC_FG_PACING", "DRIVECLUB_LAUNCH_PREFIX",
       "DC_ADAPTIVE_TRIGGERS", "DC_IMPULSE_TRIGGERS", "DC_TELEMETRY",
-      "DC_VIBRATION", "DC_MOUSE_STEERING", "DC_CULL_SCALE", "DC_CULL_SCALE_SHADOW", "DC_GRAPHICS_MODS"};
+      "DC_VIBRATION", "DC_MOUSE_STEERING", "DC_CULL_SCALE", "DC_CULL_SCALE_SHADOW", "DC_GRAPHICS_MODS",
+      "DC_DISCORD"};
   static std::set<std::string> applied;
   for (const std::string& name : applied) {
     if (!env.count(name)) unsetenv(name.c_str());
@@ -1445,6 +1449,7 @@ bool SaveSettings() {
       << "name=" << g.name << "\n"
       << "fullscreen=" << (g.fullscreen ? 1 : 0) << "\n"
       << "show_fps=" << (g.show_fps ? 1 : 0) << "\n"
+      << "discord=" << (g.discord ? 1 : 0) << "\n"
       << "show_pedals=" << (g.show_pedals ? 1 : 0) << "\n"
       << "lock_horizon=" << g.lock_horizon << "\n"
       << "camera_shake=" << g.camera_shake << "\n"
@@ -2757,6 +2762,9 @@ void GamePage() {
     ImGui::Spacing();
     if (ToggleRow("Fullscreen", "Play borderless fullscreen. Turn off for a window.", &g.fullscreen)) g.dirty = true;
     if (ToggleRow("Show FPS counter", "Draws the frame rate in the top right corner while playing.", &g.show_fps)) g.dirty = true;
+    if (ToggleRow("Discord status",
+                  "Shows the track, opponents and car on your Discord profile while you play, through the Discord app on this computer.",
+                  &g.discord)) g.dirty = true;
     if (ToggleRow("Show pedal inputs", "Draws the clutch, brake and throttle travel in the bottom left while playing.",
                   &g.show_pedals)) g.dirty = true;
     if (ToggleRow("Start the game when this window opens",

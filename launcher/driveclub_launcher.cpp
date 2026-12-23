@@ -426,6 +426,8 @@ int g_no_vibration = -1, g_no_mouse = -1, g_no_hotkeys = -1;  // launcher.ini no
 bool no_vibration_saved = false, no_mouse_saved = false, no_hotkeys_saved = false;
 int g_telemetry = -1, g_triggers = -1, telemetry_saved = 0, triggers_saved = 0;  // telemetry out and adaptive triggers; launcher.ini telemetry= triggers=
 bool skip_intro_saved = false;  // "skip_intro=" in launcher.ini
+int g_discord_row = -1;         // the "Discord status" toggle
+bool discord_saved = true;      // "discord=" in launcher.ini
 int g_online_row = -1, g_online_host_row = -1, g_online_ip_row = -1;  // "Online play" (Off, Host, Join, Public) and "Host address" rows
 int g_profile_row = -1, g_save_backup_row = -1, g_save_restore_row = -1;  // "Save profile" and its two buttons
 int profile_saved = 0;  // "Save profile" choice, from "profile=" in launcher.ini
@@ -1811,6 +1813,9 @@ void BuildModel() {
   g_skip_intro_row = toggle(L"Skip the intro video",
                             L"Replaces the video shown when the game starts with a one-frame clip, so the menu comes up sooner. Off by default.",
                             "@skipintro", false);
+  g_discord_row = toggle(L"Discord status",
+                         L"Shows the track, opponents and car on your Discord profile while you play, through the Discord app on this PC. On by default.",
+                         "@discord", true);
   g_telemetry = toggle(L"Telemetry output (UDP)",
                        L"Sends the car's data (speed, G-forces, tyre slip, load, pedals, steering) as UDP packets in the Forza Motorsport 7 Dash format to 127.0.0.1 port 5300, for SimHub, SimTools and Buttkicker software: set their game to Forza Motorsport 7 and port 5300. The engine speed and gear are not available yet, so those read 0. Off by default.",
                        "@telemetry", false);
@@ -2115,7 +2120,7 @@ void BuildModel() {
                      L"Private multiplayer with friends. Everyone needs the same version of the game."});
   g_cards.push_back({L"CONTENT", {unlock, unlock_all}, 0, kTabGameplay});
   g_cards.push_back({L"SAVES", {g_profile_row, g_save_backup_row, g_save_restore_row}, 0, kTabGameplay});
-  g_cards.push_back({L"STARTUP AND OVERLAYS", {showfps, showpedals, overlays, autoplay, updatecheck, g_skip_intro_row, g_telemetry, g_triggers, g_no_vibration, g_no_mouse, g_no_hotkeys}, 0, kTabGameplay});
+  g_cards.push_back({L"STARTUP AND OVERLAYS", {showfps, showpedals, overlays, autoplay, updatecheck, g_skip_intro_row, g_discord_row, g_telemetry, g_triggers, g_no_vibration, g_no_mouse, g_no_hotkeys}, 0, kTabGameplay});
   g_cards.push_back({L"VIEW AND KEYS", {g_fov, lock_horizon, g_camera_shake}, 0, kTabDriving,
                      L"Keys while playing:\n"
                      L"F2   pedal inputs\n"
@@ -2331,6 +2336,7 @@ void LoadSettings() {
     if (line.rfind("sample_locations=", 0) == 0) sample_locations_saved = atoi(line.substr(17).c_str());
     if (line.rfind("unlock_all=", 0) == 0) unlock_all_cars = line.substr(11) == "1";
     if (line.rfind("skip_intro=", 0) == 0) skip_intro_saved = line.substr(11) == "1";
+    if (line.rfind("discord=", 0) == 0) discord_saved = line.substr(8) == "1";
     if (line.rfind("telemetry=", 0) == 0) telemetry_saved = atoi(line.substr(10).c_str());
     if (line.rfind("no_vibration=", 0) == 0) no_vibration_saved = line.substr(13) == "1";
     if (line.rfind("no_mouse=", 0) == 0) no_mouse_saved = line.substr(9) == "1";
@@ -2371,6 +2377,7 @@ void LoadSettings() {
   if (g_online_row >= 0 && online_saved >= 0 && online_saved < 3) g_c[g_online_row].sel = online_saved;
   if (g_profile_row >= 0 && profile_saved >= 0 && profile_saved < 4) g_c[g_profile_row].sel = profile_saved;
   if (g_skip_intro_row >= 0) g_c[g_skip_intro_row].sel = skip_intro_saved ? 1 : 0;
+  if (g_discord_row >= 0) g_c[g_discord_row].sel = discord_saved ? 1 : 0;
   if (g_telemetry >= 0) g_c[g_telemetry].sel = telemetry_saved == 1 ? 1 : 0;
   if (g_triggers >= 0) g_c[g_triggers].sel = triggers_saved == 1 ? 1 : 0;
   if (g_no_vibration >= 0) g_c[g_no_vibration].sel = no_vibration_saved;
@@ -2503,6 +2510,10 @@ void LoadSettings() {
       c.sel = skip_intro_saved ? 1 : 0;
       continue;
     }
+    if (c.kind == Kind::Toggle && c.patches[0] == "@discord") {
+      c.sel = discord_saved ? 1 : 0;
+      continue;
+    }
     if (c.kind == Kind::Toggle && c.patches[0] == "@telemetry") {
       c.sel = telemetry_saved == 1 ? 1 : 0;
       continue;
@@ -2529,6 +2540,7 @@ void LoadSettings() {
   }
   // After the loop above, which resets every row that has no patch of its own.
   if (g_skip_intro_row >= 0) g_c[g_skip_intro_row].sel = skip_intro_saved ? 1 : 0;
+  if (g_discord_row >= 0) g_c[g_discord_row].sel = discord_saved ? 1 : 0;
   if (g_telemetry >= 0) g_c[g_telemetry].sel = telemetry_saved == 1 ? 1 : 0;
   if (g_triggers >= 0) g_c[g_triggers].sel = triggers_saved == 1 ? 1 : 0;
   if (g_mirror >= 0 && mirror_saved == 1) g_c[g_mirror].sel = mirror_saved;
@@ -2784,6 +2796,7 @@ bool SaveSettings() {
       if (c.kind == Kind::Toggle && c.patches[0] == "@autoplay") g_auto_play = c.sel != 0;
       if (c.kind == Kind::Toggle && c.patches[0] == "@updatecheck") g_check_updates = c.sel != 0;
       if (c.kind == Kind::Toggle && c.patches[0] == "@skipintro") skip_intro_saved = c.sel != 0;
+      if (c.kind == Kind::Toggle && c.patches[0] == "@discord") discord_saved = c.sel != 0;
       if (c.kind == Kind::Toggle && c.patches[0] == "@telemetry") telemetry_saved = c.sel != 0 ? 1 : 0;
       if (c.kind == Kind::Toggle && c.patches[0] == "@triggers") triggers_saved = c.sel != 0 ? 1 : 0;
       if (c.kind == Kind::Toggle && c.patches[0] == "@novibration") no_vibration_saved = c.sel != 0;
@@ -2791,7 +2804,7 @@ bool SaveSettings() {
       if (c.kind == Kind::Toggle && c.patches[0] == "@nohotkeys") no_hotkeys_saved = c.sel != 0;
     }
     ini << "update=" << Narrow(g_folder[0].path) << "\r\nbase=" << Narrow(g_folder[1].path) << "\r\nfps=" << (fps_on ? 1 : 0)
-        << "\r\nfast=" << (fast_on ? 1 : 0) << "\r\nunlocked=" << ((g_fps >= 0 && g_c[g_fps].sel >= 3) ? g_c[g_fps].sel - 2 : 0) << "\r\nskip_gpu_check=" << (g_skip_gpu_check ? 1 : 0) << "\r\nmirror=" << (g_mirror >= 0 ? g_c[g_mirror].sel : 0) << "\r\nlanguage=" << g_lang_id << "\r\naniso=" << (g_aniso >= 0 ? g_c[g_aniso].sel : 0) << "\r\nup=" << (g_up >= 0 ? g_c[g_up].sel : 0) << "\r\nsharpness=" << (g_sharp >= 0 ? g_c[g_sharp].sel : 80) << "\r\nfps_cap=" << (g_fps_cap >= 0 && g_c[g_fps_cap].sel < g_c[g_fps_cap].max ? g_c[g_fps_cap].sel : 0) <<"\r\nhdr=" << (g_hdr >= 0 ? g_c[g_hdr].sel : 0) << "\r\nhdr_paper=" << (g_hdr_paper >= 0 ? g_c[g_hdr_paper].sel : 350) << "\r\nhdr_peak=" << (g_hdr_peak >= 0 ? g_c[g_hdr_peak].sel : 1000) << "\r\naa=" << (g_aa >= 0 ? g_c[g_aa].sel : 0) << "\r\nfgen=" << (g_fgen < 0 ? fgen_saved : kSavedFrameGeneration[g_c[g_fgen].sel]) <<"\r\nname=" << Narrow(g_name) << "\r\nprofile=" << (g_profile_row >= 0 ? g_c[g_profile_row].sel : 0) << "\r\nonline=" << (g_online_row >= 0 ? g_c[g_online_row].sel : 0) << "\r\nonline_host=" << Narrow(g_online_host) <<"\r\nfull=" << (full_on ? 1 : 0) << "\r\nskip_intro=" << ((g_skip_intro_row >= 0 && g_c[g_skip_intro_row].sel) ? 1 : 0) << "\r\nunlock_all=" << (unlock_all_on ? 1 : 0) << "\r\ndlc_unlock=" << (unlock_on ? 1 : 0) << "\r\noverlays=" << (g_allow_overlays ? 1 : 0) << "\r\nvr=" << (g_vr ? 1 : 0) << "\r\nvr_stereo=" << (g_vr_stereo ? 1 : 0) << "\r\nvr_taa=" << (g_vr_taa ? 1 : 0) << "\r\nvr_smaa=" << (g_vr_smaa ? 1 : 0) << "\r\nvr_aa=" << (g_vr_aa >= 0 ? g_vr_aa : 0) << "\r\nvr_up=" << g_vr_up << "\r\nvr_smooth=" << g_vr_smooth << "\r\nvr_recentre=" << g_vr_recentre << "\r\nvr_ffr=" << g_vr_ffr << "\r\nvr_edge=" << g_vr_edge << "\r\nvr_ffr_extra=" << g_vr_ffr_extra << "\r\nvr_auto=" << (g_vr_auto ? 1 : 0) << "\r\nvr_scale=" << g_vr_scale << "\r\nvr_glow=" << g_vr_glow << "\r\nvr_meter=" << g_vr_meter << "\r\nvr_exposure_smooth=" << g_vr_expsmooth << "\r\nvr_exposure=" << g_vr_exposure << "\r\nauto_play=" << (g_auto_play ? 1 : 0) << "\r\ncheck_updates=" << (g_check_updates ? 1 : 0) << "\r\ndraw_threads=" << (g_two_thread ? 1 : 0) << "\r\n";
+        << "\r\nfast=" << (fast_on ? 1 : 0) << "\r\nunlocked=" << ((g_fps >= 0 && g_c[g_fps].sel >= 3) ? g_c[g_fps].sel - 2 : 0) << "\r\nskip_gpu_check=" << (g_skip_gpu_check ? 1 : 0) << "\r\nmirror=" << (g_mirror >= 0 ? g_c[g_mirror].sel : 0) << "\r\nlanguage=" << g_lang_id << "\r\naniso=" << (g_aniso >= 0 ? g_c[g_aniso].sel : 0) << "\r\nup=" << (g_up >= 0 ? g_c[g_up].sel : 0) << "\r\nsharpness=" << (g_sharp >= 0 ? g_c[g_sharp].sel : 80) << "\r\nfps_cap=" << (g_fps_cap >= 0 && g_c[g_fps_cap].sel < g_c[g_fps_cap].max ? g_c[g_fps_cap].sel : 0) <<"\r\nhdr=" << (g_hdr >= 0 ? g_c[g_hdr].sel : 0) << "\r\nhdr_paper=" << (g_hdr_paper >= 0 ? g_c[g_hdr_paper].sel : 350) << "\r\nhdr_peak=" << (g_hdr_peak >= 0 ? g_c[g_hdr_peak].sel : 1000) << "\r\naa=" << (g_aa >= 0 ? g_c[g_aa].sel : 0) << "\r\nfgen=" << (g_fgen < 0 ? fgen_saved : kSavedFrameGeneration[g_c[g_fgen].sel]) <<"\r\nname=" << Narrow(g_name) << "\r\nprofile=" << (g_profile_row >= 0 ? g_c[g_profile_row].sel : 0) << "\r\nonline=" << (g_online_row >= 0 ? g_c[g_online_row].sel : 0) << "\r\nonline_host=" << Narrow(g_online_host) <<"\r\nfull=" << (full_on ? 1 : 0) << "\r\nskip_intro=" << ((g_skip_intro_row >= 0 && g_c[g_skip_intro_row].sel) ? 1 : 0) << "\r\ndiscord=" << (discord_saved ? 1 : 0) << "\r\nunlock_all=" << (unlock_all_on ? 1 : 0) << "\r\ndlc_unlock=" << (unlock_on ? 1 : 0) << "\r\noverlays=" << (g_allow_overlays ? 1 : 0) << "\r\nvr=" << (g_vr ? 1 : 0) << "\r\nvr_stereo=" << (g_vr_stereo ? 1 : 0) << "\r\nvr_taa=" << (g_vr_taa ? 1 : 0) << "\r\nvr_smaa=" << (g_vr_smaa ? 1 : 0) << "\r\nvr_aa=" << (g_vr_aa >= 0 ? g_vr_aa : 0) << "\r\nvr_up=" << g_vr_up << "\r\nvr_smooth=" << g_vr_smooth << "\r\nvr_recentre=" << g_vr_recentre << "\r\nvr_ffr=" << g_vr_ffr << "\r\nvr_edge=" << g_vr_edge << "\r\nvr_ffr_extra=" << g_vr_ffr_extra << "\r\nvr_auto=" << (g_vr_auto ? 1 : 0) << "\r\nvr_scale=" << g_vr_scale << "\r\nvr_glow=" << g_vr_glow << "\r\nvr_meter=" << g_vr_meter << "\r\nvr_exposure_smooth=" << g_vr_expsmooth << "\r\nvr_exposure=" << g_vr_exposure << "\r\nauto_play=" << (g_auto_play ? 1 : 0) << "\r\ncheck_updates=" << (g_check_updates ? 1 : 0) << "\r\ndraw_threads=" << (g_two_thread ? 1 : 0) << "\r\n";
     for (int k = 0; k < kGfxRows; ++k) {
       if (g_gfx[k] >= 0) ini << kGfxKey[k] << g_c[g_gfx[k]].sel << "\r\n";
     }
@@ -2901,6 +2914,7 @@ void ResetDefaults() {
     if (IsWheelRow(c)) continue;  // the player's wheel tuning stays (its presets are in its card)
     c.sel = c.def;
     if (c.kind == Kind::Toggle && c.patches[0] == "@skipgpu") g_skip_gpu_check = c.sel != 0;
+    if (c.kind == Kind::Toggle && c.patches[0] == "@discord") discord_saved = c.sel != 0;
     if (c.kind == Kind::Toggle && c.patches[0] == "@skipintro") skip_intro_saved = c.sel != 0;
     if (c.kind == Kind::Toggle && c.patches[0] == "@telemetry") telemetry_saved = c.sel != 0 ? 1 : 0;
     if (c.kind == Kind::Toggle && c.patches[0] == "@triggers") triggers_saved = c.sel != 0 ? 1 : 0;
@@ -4160,6 +4174,7 @@ std::wstring StartGame(HANDLE* process = nullptr) {
   SetEnvironmentVariableW(L"DC_MOTION_BLUR_REFERENCE", MotionBlurReference());
   SetTextureRepetitionEnvironment();
   SetEnvironmentVariableW(L"DC_GPU_USER_DIR", user.c_str());
+  SetEnvironmentVariableW(L"DC_DISCORD", discord_saved ? nullptr : L"0");
   SetEnvironmentVariableW(L"DC_PREFLIGHT_NOTE", g_preflight_note.empty() ? nullptr : std::wstring(g_preflight_note.begin(), g_preflight_note.end()).c_str());
   SetEnvironmentVariableW(L"DC_CRASH_DIR", (g_home + L"\\logs").c_str());
   // Programs that add themselves to the Vulkan loader (Steam, Epic, Discord, OBS, tuning tools) sit under a

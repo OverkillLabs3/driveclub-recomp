@@ -9,6 +9,7 @@
 #include <inttypes.h>
 #include <time.h>
 #include "runtime.h"
+#include "runtime_discord.h"
 #include "../gpu/shim/diagnostics.h"
 #include "guest_cpu.h"
 #include "gpu/dcgpu.h"
@@ -1831,6 +1832,7 @@ int main(int argc, char **argv) {
                          planned_render_height(image,size,patch_file)};
         gpu_enabled=1; /* page tracking starts while the rasterizer registers guest memory */
         if (dcgpu_init(&gpu)) fail("GPU initialization failed");
+        runtime_discord_start(image);
         printf("GPU: window and Vulkan presenter ready; SDK 0x%08x, %u HLE symbols\n",(unsigned)sdk,dcgpu_symbol_count());
 #ifdef _WIN32
         CreateThread(NULL,0,hang_watchdog,NULL,0,NULL);
