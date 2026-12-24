@@ -47,6 +47,9 @@ On Radeon cards before RDNA (Polaris, Vega and their APUs) and on the BC-250, Me
 
 Saves, settings and logs are in `~/Library/Application Support/driveclub-recomp`. Frame rates are low on a base M1, and effects that need geometry shaders are skipped.
 
+### Nintendo Switch 2
+The homebrew port has its own repository, [driveclub-recomp-NX2](https://github.com/OverkillLabs3/driveclub-recomp-NX2).
+
 ## Highlights
 - The game's own x86-64 code runs directly on your CPU, with no CPU emulation. The PS4 system libraries are reimplemented and the GPU commands are translated to Vulkan, similar to Wine and DXVK
 - Playable from the menus through races, photo mode and saves, with trophies and multiplayer: private sessions with friends, and a public lobby that is being tested on our Discord
