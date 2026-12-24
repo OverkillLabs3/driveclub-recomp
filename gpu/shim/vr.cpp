@@ -163,6 +163,9 @@ struct Settings {
     // The window (for watching and recording): 1 one eye's frames (window_eye: 0 left, 1 right) at 16:9, the scene's
     // middle band with the HUD and the menus stretched back to 16:9; 0 every frame as the headset gets it.
     bool window = true;
+    // mirror = 0 (default; DC_VR_MIRROR=1, vr.ini mirror = 1, or Ctrl+M turns it on): skips rendering/presenting
+    // the desktop mirror while VR is active, leaving a clean black window and avoiding extra monitor upscale + DWM present.
+    bool mirror = false;
     int window_eye = 0;
     bool runtime_fov = true;
     // resample = 1: in true stereo each eye goes to the runtime at its own angles and its own pixels per degree (the
@@ -322,6 +325,7 @@ std::atomic<uint64_t> solo_hide{0}; // dump_each: the one shader hidden in the f
 std::atomic<bool> eye_dump{false};     // True stereo: the = key asks for one frame's two-layer targets (EyeDump)
 std::atomic<bool> dlss_capture{false}; // the - key (without draw_trace): DLSS's inputs of 8 frames (DlssCapture)
 std::atomic<int> game_taa_key{-1};     // the ; key: the game's TAA off and on in play (-1: as vr.ini says)
+std::atomic<int> mirror_key{-1};       // Ctrl+M: desktop monitor mirror off and on in play (-1: as vr.ini/env says)
 std::atomic<bool> hud_layer_off{false};    // the ` key: the HUD's own layer left out (only the scene's goes to the runtime)
 constexpr int kHeadsetSeries = 8;     // the . key: frames saved
 std::atomic<int> headset_shot{0};       // the . key: frames still to save (the first: both eyes as PNGs)
@@ -534,6 +538,11 @@ void LauncherSettings() {
     if (const char* v = std::getenv("DC_VR_EXPOSURE_BIAS"); v && *v) {
         settings.exposure_bias = std::clamp(float(std::atof(v)), -4.0f, 4.0f);
     }
+    if (const char* v = std::getenv("DC_VR_MIRROR"); v && *v) {
+        settings.mirror = *v != '0';
+        std::printf("VR: monitor mirror %s (DC_VR_MIRROR=%s; Ctrl+M toggles)\n",
+                    settings.mirror ? "on" : "off", v);
+    }
 }
 
 void ReadSettings() {
@@ -674,6 +683,7 @@ void ReadSettings() {
         else if (k == "reproject" && value >= 0 && value <= 2) settings.reproject = int(value);
         else if (k == "screen_quad") settings.screen_quad = value != 0;
         else if (k == "window") settings.window = value != 0;
+        else if (k == "mirror") settings.mirror = value != 0;
         else if (k == "window_eye" && (value == 0 || value == 1)) settings.window_eye = int(value);
         else if (k == "screen_distance" && value > 0.3f) settings.screen_distance = value;
     }
@@ -2541,6 +2551,17 @@ void ReadKeys() {
         std::fflush(stdout);
     }
     was_smaa = smaa_down;
+    // Ctrl+M: toggle the desktop monitor mirror off and on while playing in VR.
+    static bool was_mirror = false;
+    const bool ctrl = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
+    const bool mirror_down = DcVr::Active() && ctrl && (GetAsyncKeyState('M') & 0x8000) != 0;
+    if (mirror_down && !was_mirror) {
+        const bool now_on = DcVr::MirrorOff(); // off now -> turn on
+        mirror_key.store(now_on ? 1 : 0, std::memory_order_relaxed);
+        std::printf("VR: monitor mirror %s (Ctrl+M)\n", now_on ? "on" : "off");
+        std::fflush(stdout);
+    }
+    was_mirror = mirror_down;
     // The ; key: the game's TAA off and on (to compare; vr.ini game_taa sets how it starts)
     static bool was_taa = false;
     const bool taa_down = dev && DcVr::Wanted() && (GetAsyncKeyState(VK_OEM_1) & 0x8000) != 0;
@@ -2614,6 +2635,14 @@ bool Wanted() {
 
 bool Active() {
     return active.load(std::memory_order_relaxed);
+}
+
+bool MirrorOff() {
+    if (!Active() || !st.running) {
+        return false;
+    }
+    const int key = mirror_key.load(std::memory_order_relaxed);
+    return key >= 0 ? key == 0 : !settings.mirror;
 }
 
 void ForceSmaa() {
@@ -3890,7 +3919,10 @@ bool ScenePicture(VkCommandBuffer cmd, VkImageView scene_view, GpuImage& out, bo
 
 VkImageView NoteFrame(VkCommandBuffer cmd, VkImage frame, VkImageView display_view, VkImageView alpha_view,
                       VkFormat display_format, uint32_t display_width, uint32_t display_height,
-                      uint32_t* window_width, uint32_t* window_height) {
+                      uint32_t* window_width, uint32_t* window_height, bool* vr_captured) {
+    if (vr_captured) {
+        *vr_captured = false;
+    }
     if (!Active()) {
         return VK_NULL_HANDLE;
     }
@@ -4060,6 +4092,12 @@ VkImageView NoteFrame(VkCommandBuffer cmd, VkImage frame, VkImageView display_vi
                               Reproject(cmd, *entry, gpu.depths[scene_index], entry->right, 0.5f * settings.ipd,
                                         nullptr);
             }
+            if (vr_captured) {
+                *vr_captured = true;
+            }
+            if (MirrorOff()) {
+                return VK_NULL_HANDLE;
+            }
             if (const VkImageView window = WindowPicture(cmd, alpha_view, window_scene, 0, encode, display_width,
                                                          display_height, camera, window_width, window_height)) {
                 return window;
@@ -4092,7 +4130,13 @@ VkImageView NoteFrame(VkCommandBuffer cmd, VkImage frame, VkImageView display_vi
     entry->head = camera.head;
     std::memcpy(entry->car, camera.car, sizeof camera.car);
     entry->valid = true;
+    if (vr_captured) {
+        *vr_captured = true;
+    }
     DumpPictures(cmd, entry->picture, display_width, display_height, camera.found ? camera.eye : -1);
+    if (MirrorOff()) {
+        return VK_NULL_HANDLE;
+    }
     // the window: the menus' canvas stretched back to 16:9, or a frame of the driver's view drawn whole (its band)
     return WindowPicture(cmd, display_view, display_view, camera.found ? 2 : 1, encode, display_width, display_height,
                          camera, window_width, window_height);
@@ -4240,7 +4284,7 @@ void RecordFrame(VkCommandBuffer cmd, VkImage image, uint32_t width, uint32_t he
         std::scoped_lock lock{gpu.mutex}; // the entry stays until this frame is presented and made again
         for (const auto& e : gpu.pictures) {
             // (an eye-shaped picture can be narrower than the window: 2496x2688 on a 2560x1440 monitor)
-            if (e.frame == image && e.valid && (e.tagged || e.width >= width || e.height >= height)) {
+            if (e.frame == image && e.valid && (e.tagged || MirrorOff() || e.width >= width || e.height >= height)) {
                 made = &e;
                 source = e.picture.image;
                 width = e.width, height = e.height;

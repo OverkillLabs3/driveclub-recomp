@@ -54,6 +54,7 @@ struct Frame {
     /// backlog undercount its outstanding depth and stall the guest.
     u64 flip_ticket{};
     bool is_hdr{false};
+    bool vr_mirror_skipped{false};
     u8 id{};
 
     /// HDR output of the game's SDR picture (HdrPass): what is presented in its place.
@@ -238,6 +239,9 @@ private:
     std::chrono::steady_clock::time_point limit_window{};
     u32 limit_frames{};
     u32 limit_up_seconds{};
+    bool vr_mirror_cleared{false};
+    u32 vr_mirror_cleared_w{};
+    u32 vr_mirror_cleared_h{};
 };
 
 } // namespace Vulkan

@@ -208,6 +208,8 @@ int g_vr_recentre_row = -1;
 int g_vr_ffr_row = -1, g_vr_edge_row = -1, g_vr_stereo_row = -1, g_vr_exposure_row = -1;
 int g_vr_ffr_extra = 0;     // "Foveated reflections and occlusion" (vr_ffr_extra=): 0 off, 1 on (DC_VR_FFR_EXTRA)
 int g_vr_ffr_extra_row = -1;
+bool g_vr_hide_mirror = true; // "Hide monitor mirror" (vr_hide_mirror=): 1 hide (DC_VR_MIRROR=0), 0 show (DC_VR_MIRROR=1)
+int g_vr_hide_mirror_row = -1;
 bool g_two_thread = true;       // "Two-thread rendering" (draw_threads= in launcher.ini; off by default on AMD)
 bool g_check_updates = true;  // "Check for new versions" (check_updates= in launcher.ini)
 std::atomic<bool> g_update_ready{false};  // a newer release was found (g_update)
@@ -595,7 +597,8 @@ std::vector<std::wstring> g_user_env;
 void SnapshotUserEnv() {
   for (const wchar_t* name : {L"DC_FPS_LIMIT", L"DC_PRESENT_MODE", L"DC_LANGUAGE", L"DC_AA_SCALE", L"DC_AA", L"DC_FRAME_GEN", L"DC_FRAME_GEN_MULTIPLIER", L"DC_FRAME_GEN_AUTO", L"DC_MFG_UNLOCKER",
                              L"DC_TEXTURE_REPETITION", L"DC_GEARBOX", L"DC_BRAKE_ASSIST", L"DC_HARDCORE", L"DC_WHEEL_ASSIST",
-                             L"DC_RAINDROP_RES", L"DC_RAINDROP_HQ_FMT", L"DC_SAMPLE_LOCATIONS", L"DC_VR_STEREO"}) {
+                             L"DC_RAINDROP_RES", L"DC_RAINDROP_HQ_FMT", L"DC_SAMPLE_LOCATIONS", L"DC_VR_STEREO",
+                             L"DC_VR_MIRROR"}) {
 
     if (GetEnvironmentVariableW(name, nullptr, 0) != 0) g_user_env.push_back(name);
   }
@@ -717,6 +720,7 @@ bool RowHidden(const Ctl& c) {
   if ((g_vr_ffr_row >= 0 && &c == &g_c[g_vr_ffr_row]) || (g_vr_edge_row >= 0 && &c == &g_c[g_vr_edge_row]))
     return !VrChosen();
   if (g_vr_ffr_extra_row >= 0 && &c == &g_c[g_vr_ffr_extra_row]) return !VrChosen();
+  if (g_vr_hide_mirror_row >= 0 && &c == &g_c[g_vr_hide_mirror_row]) return !VrChosen();
   if (g_fps >= 0 && &c == &g_c[g_fps] && VrChosen()) return true;
   if (g_fps_cap >= 0 && &c == &g_c[g_fps_cap] && VrChosen()) return true;
   if (VrHidesRow(c)) return true;
@@ -1739,6 +1743,12 @@ void BuildModel() {
                       L"Note: frames generated in the headset (Virtual Desktop's SSW, Meta's ASW) do not get it. "
                       L"Without frame generation leave it Off.",
                       {L"Off", L"3\x00B0", L"5\x00B0", L"8\x00B0"}, {"@vredge", "", "", ""}, 0);
+  g_vr_hide_mirror_row = toggle(
+      L"Hide monitor mirror",
+      L"Skips rendering and presenting the game's picture on the monitor while you are in VR, leaving a black window.\n"
+      L"\x2022 Saves a few FPS and removes extra desktop presentation work.\n"
+      L"\x2022 In game: Ctrl+M toggles the monitor mirror on or off any time (overlays like F4 still show).",
+      "@vrhidemirror", true);
   const int twothread = toggle(L"Two-thread rendering",
                                L"Prepares each frame's drawing on a second thread, so the game waits less.\n"
                                L"\x2022 Faster on most PCs.\n"
@@ -2102,12 +2112,12 @@ void BuildModel() {
                      L"For SDR. With HDR on, use HDR brightness.\nIn game: Page Up / Page Down change the brightness; F4 picks contrast or gamma."});
   g_cards.push_back({L"VR HEADSET (EXPERIMENTAL)", {vr, vr_stereo, g_vrsize, g_vr_scale_row, g_vr_smooth_row, g_vr_recentre_row}, 0, kTabVr,
                      L"Setup and the headset apps: VR README.md next to the game."});
-  g_cards.push_back({L"VR PICTURE AND FRAME RATE", {g_vr_aa_row, g_vr_up_row, g_vr_glow_row, g_vr_meter_row, g_vr_expsmooth_row, g_vr_exposure_row, g_vr_ffr_row, g_vr_ffr_extra_row, g_vr_edge_row}, 0, kTabVr,
+  g_cards.push_back({L"VR PICTURE AND FRAME RATE", {g_vr_aa_row, g_vr_up_row, g_vr_glow_row, g_vr_meter_row, g_vr_expsmooth_row, g_vr_exposure_row, g_vr_ffr_row, g_vr_ffr_extra_row, g_vr_edge_row, g_vr_hide_mirror_row}, 0, kTabVr,
                      L"FXAA and the other camera effects are on the Detail tab; DLSS's sharpness on the Display tab."});
   g_cards.push_back({L"VR KEYS IN GAME", {}, 0, kTabVr,
                      L"0 recentres the view. 2 / 1 seat up / down, 5 / 6 left / right, 4 / 3 forward / back (Ctrl: "
-                     L"bigger steps; the keypad works too). [ / ] the picture darker / brighter. F12 the FPS on the "
-                     L"monitor."});
+                     L"bigger steps; the keypad works too). [ / ] the picture darker / brighter. Ctrl+M toggles the "
+                     L"monitor mirror. F12 the FPS on the monitor."});
   g_cards.push_back({L"SCENE DETAIL", {g_gfx[kGfxCar], g_gfx[kGfxOpp], g_gfx[kGfxScenery],
                                       g_gfx[kGfxShadows], g_gfx[kGfxSsao], g_gfx[kGfxParticles], g_texture_repetition}, 0, kTabDetail});
   g_cards.push_back({L"REFLECTIONS", {g_gfx[kGfxSsrOn], g_gfx[kGfxSsr], g_mirror}, 0, kTabDetail});
@@ -2308,6 +2318,7 @@ void LoadSettings() {
     if (line.rfind("vr_ffr=", 0) == 0) g_vr_ffr = (std::clamp)(atoi(line.substr(7).c_str()), 0, 3);
     if (line.rfind("vr_edge=", 0) == 0) g_vr_edge = (std::clamp)(atoi(line.substr(8).c_str()), 0, 3);
     if (line.rfind("vr_ffr_extra=", 0) == 0) g_vr_ffr_extra = atoi(line.substr(13).c_str()) != 0;
+    if (line.rfind("vr_hide_mirror=", 0) == 0) g_vr_hide_mirror = line.substr(15) != "0";
     if (line.rfind("vr_auto=", 0) == 0) g_vr_auto = line.substr(8) == "1", g_vr_auto_saved = true;
     if (line.rfind("vr_scale=", 0) == 0) g_vr_scale = (std::clamp)(atoi(line.substr(9).c_str()), 50, 200);
     if (line.rfind("vr_glow=", 0) == 0) g_vr_glow = (std::clamp)(atoi(line.substr(8).c_str()), 0, 100);
@@ -2457,6 +2468,10 @@ void LoadSettings() {
     }
     if (c.kind == Kind::Segmented && c.patches[0] == "@vrffrx") {
       c.sel = g_vr_ffr_extra;
+      continue;
+    }
+    if (c.kind == Kind::Toggle && c.patches[0] == "@vrhidemirror") {
+      c.sel = g_vr_hide_mirror ? 1 : 0;
       continue;
     }
     if (c.kind == Kind::Segmented && c.patches[0] == "@vrexposure") {
@@ -2786,6 +2801,7 @@ bool SaveSettings() {
       if (c.kind == Kind::Segmented && c.patches[0] == "@vrrecentre") g_vr_recentre = c.sel;
       if (c.kind == Kind::Segmented && c.patches[0] == "@vredge") g_vr_edge = c.sel;
       if (c.kind == Kind::Segmented && c.patches[0] == "@vrffrx") g_vr_ffr_extra = c.sel;
+      if (c.kind == Kind::Toggle && c.patches[0] == "@vrhidemirror") g_vr_hide_mirror = c.sel != 0;
       if (g_vrsize >= 0 && &c == &g_c[g_vrsize]) g_vr_auto = c.sel == kVrSizeAuto;
       if (g_vr_scale_row >= 0 && &c == &g_c[g_vr_scale_row]) g_vr_scale = c.sel;
       if (g_vr_glow_row >= 0 && &c == &g_c[g_vr_glow_row]) g_vr_glow = c.sel;
@@ -2804,7 +2820,7 @@ bool SaveSettings() {
       if (c.kind == Kind::Toggle && c.patches[0] == "@nohotkeys") no_hotkeys_saved = c.sel != 0;
     }
     ini << "update=" << Narrow(g_folder[0].path) << "\r\nbase=" << Narrow(g_folder[1].path) << "\r\nfps=" << (fps_on ? 1 : 0)
-        << "\r\nfast=" << (fast_on ? 1 : 0) << "\r\nunlocked=" << ((g_fps >= 0 && g_c[g_fps].sel >= 3) ? g_c[g_fps].sel - 2 : 0) << "\r\nskip_gpu_check=" << (g_skip_gpu_check ? 1 : 0) << "\r\nmirror=" << (g_mirror >= 0 ? g_c[g_mirror].sel : 0) << "\r\nlanguage=" << g_lang_id << "\r\naniso=" << (g_aniso >= 0 ? g_c[g_aniso].sel : 0) << "\r\nup=" << (g_up >= 0 ? g_c[g_up].sel : 0) << "\r\nsharpness=" << (g_sharp >= 0 ? g_c[g_sharp].sel : 80) << "\r\nfps_cap=" << (g_fps_cap >= 0 && g_c[g_fps_cap].sel < g_c[g_fps_cap].max ? g_c[g_fps_cap].sel : 0) <<"\r\nhdr=" << (g_hdr >= 0 ? g_c[g_hdr].sel : 0) << "\r\nhdr_paper=" << (g_hdr_paper >= 0 ? g_c[g_hdr_paper].sel : 350) << "\r\nhdr_peak=" << (g_hdr_peak >= 0 ? g_c[g_hdr_peak].sel : 1000) << "\r\naa=" << (g_aa >= 0 ? g_c[g_aa].sel : 0) << "\r\nfgen=" << (g_fgen < 0 ? fgen_saved : kSavedFrameGeneration[g_c[g_fgen].sel]) <<"\r\nname=" << Narrow(g_name) << "\r\nprofile=" << (g_profile_row >= 0 ? g_c[g_profile_row].sel : 0) << "\r\nonline=" << (g_online_row >= 0 ? g_c[g_online_row].sel : 0) << "\r\nonline_host=" << Narrow(g_online_host) <<"\r\nfull=" << (full_on ? 1 : 0) << "\r\nskip_intro=" << ((g_skip_intro_row >= 0 && g_c[g_skip_intro_row].sel) ? 1 : 0) << "\r\ndiscord=" << (discord_saved ? 1 : 0) << "\r\nunlock_all=" << (unlock_all_on ? 1 : 0) << "\r\ndlc_unlock=" << (unlock_on ? 1 : 0) << "\r\noverlays=" << (g_allow_overlays ? 1 : 0) << "\r\nvr=" << (g_vr ? 1 : 0) << "\r\nvr_stereo=" << (g_vr_stereo ? 1 : 0) << "\r\nvr_taa=" << (g_vr_taa ? 1 : 0) << "\r\nvr_smaa=" << (g_vr_smaa ? 1 : 0) << "\r\nvr_aa=" << (g_vr_aa >= 0 ? g_vr_aa : 0) << "\r\nvr_up=" << g_vr_up << "\r\nvr_smooth=" << g_vr_smooth << "\r\nvr_recentre=" << g_vr_recentre << "\r\nvr_ffr=" << g_vr_ffr << "\r\nvr_edge=" << g_vr_edge << "\r\nvr_ffr_extra=" << g_vr_ffr_extra << "\r\nvr_auto=" << (g_vr_auto ? 1 : 0) << "\r\nvr_scale=" << g_vr_scale << "\r\nvr_glow=" << g_vr_glow << "\r\nvr_meter=" << g_vr_meter << "\r\nvr_exposure_smooth=" << g_vr_expsmooth << "\r\nvr_exposure=" << g_vr_exposure << "\r\nauto_play=" << (g_auto_play ? 1 : 0) << "\r\ncheck_updates=" << (g_check_updates ? 1 : 0) << "\r\ndraw_threads=" << (g_two_thread ? 1 : 0) << "\r\n";
+        << "\r\nfast=" << (fast_on ? 1 : 0) << "\r\nunlocked=" << ((g_fps >= 0 && g_c[g_fps].sel >= 3) ? g_c[g_fps].sel - 2 : 0) << "\r\nskip_gpu_check=" << (g_skip_gpu_check ? 1 : 0) << "\r\nmirror=" << (g_mirror >= 0 ? g_c[g_mirror].sel : 0) << "\r\nlanguage=" << g_lang_id << "\r\naniso=" << (g_aniso >= 0 ? g_c[g_aniso].sel : 0) << "\r\nup=" << (g_up >= 0 ? g_c[g_up].sel : 0) << "\r\nsharpness=" << (g_sharp >= 0 ? g_c[g_sharp].sel : 80) << "\r\nfps_cap=" << (g_fps_cap >= 0 && g_c[g_fps_cap].sel < g_c[g_fps_cap].max ? g_c[g_fps_cap].sel : 0) <<"\r\nhdr=" << (g_hdr >= 0 ? g_c[g_hdr].sel : 0) << "\r\nhdr_paper=" << (g_hdr_paper >= 0 ? g_c[g_hdr_paper].sel : 350) << "\r\nhdr_peak=" << (g_hdr_peak >= 0 ? g_c[g_hdr_peak].sel : 1000) << "\r\naa=" << (g_aa >= 0 ? g_c[g_aa].sel : 0) << "\r\nfgen=" << (g_fgen < 0 ? fgen_saved : kSavedFrameGeneration[g_c[g_fgen].sel]) <<"\r\nname=" << Narrow(g_name) << "\r\nprofile=" << (g_profile_row >= 0 ? g_c[g_profile_row].sel : 0) << "\r\nonline=" << (g_online_row >= 0 ? g_c[g_online_row].sel : 0) << "\r\nonline_host=" << Narrow(g_online_host) <<"\r\nfull=" << (full_on ? 1 : 0) << "\r\nskip_intro=" << ((g_skip_intro_row >= 0 && g_c[g_skip_intro_row].sel) ? 1 : 0) << "\r\ndiscord=" << (discord_saved ? 1 : 0) << "\r\nunlock_all=" << (unlock_all_on ? 1 : 0) << "\r\ndlc_unlock=" << (unlock_on ? 1 : 0) << "\r\noverlays=" << (g_allow_overlays ? 1 : 0) << "\r\nvr=" << (g_vr ? 1 : 0) << "\r\nvr_stereo=" << (g_vr_stereo ? 1 : 0) << "\r\nvr_taa=" << (g_vr_taa ? 1 : 0) << "\r\nvr_smaa=" << (g_vr_smaa ? 1 : 0) << "\r\nvr_aa=" << (g_vr_aa >= 0 ? g_vr_aa : 0) << "\r\nvr_up=" << g_vr_up << "\r\nvr_smooth=" << g_vr_smooth << "\r\nvr_recentre=" << g_vr_recentre << "\r\nvr_ffr=" << g_vr_ffr << "\r\nvr_edge=" << g_vr_edge << "\r\nvr_ffr_extra=" << g_vr_ffr_extra << "\r\nvr_hide_mirror=" << (g_vr_hide_mirror ? 1 : 0) << "\r\nvr_auto=" << (g_vr_auto ? 1 : 0) << "\r\nvr_scale=" << g_vr_scale << "\r\nvr_glow=" << g_vr_glow << "\r\nvr_meter=" << g_vr_meter << "\r\nvr_exposure_smooth=" << g_vr_expsmooth << "\r\nvr_exposure=" << g_vr_exposure << "\r\nauto_play=" << (g_auto_play ? 1 : 0) << "\r\ncheck_updates=" << (g_check_updates ? 1 : 0) << "\r\ndraw_threads=" << (g_two_thread ? 1 : 0) << "\r\n";
     for (int k = 0; k < kGfxRows; ++k) {
       if (g_gfx[k] >= 0) ini << kGfxKey[k] << g_c[g_gfx[k]].sel << "\r\n";
     }
@@ -4387,6 +4403,8 @@ std::wstring StartGame(HANDLE* process = nullptr) {
     SetEnvironmentVariableW(L"DC_VR_FFR_EXTRA", g_vr && g_vr_ffr && g_vr_ffr_extra ? L"1" : nullptr);
   if (!UserEnv(L"DC_VR_EDGE_MARGIN"))
     SetEnvironmentVariableW(L"DC_VR_EDGE_MARGIN", g_vr ? std::to_wstring(kEdgeDegrees[g_vr_edge]).c_str() : nullptr);
+  if (!UserEnv(L"DC_VR_MIRROR"))
+    SetEnvironmentVariableW(L"DC_VR_MIRROR", g_vr ? (g_vr_hide_mirror ? L"0" : L"1") : nullptr);
   static const wchar_t* const kExposureBias[5] = {L"-1", L"-0.5", L"0", L"0.5", L"1"};
   if (!UserEnv(L"DC_VR_EXPOSURE_BIAS"))
     SetEnvironmentVariableW(L"DC_VR_EXPOSURE_BIAS", g_vr ? kExposureBias[g_vr_exposure] : nullptr);
