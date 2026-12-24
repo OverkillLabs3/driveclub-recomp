@@ -30,8 +30,8 @@ void UpdateTextInput(SDL_Window* window);
 
 /// Whether anything is drawn this frame (menu open or FPS counter on).
 bool Visible();
-/// Whether an interactive or transient overlay (menu, text entry, exit dialog, picture bar, note, trophy)
-/// needs the desktop window, ignoring persistent HUD widgets (FPS counter, pedal bars).
+/// Whether an interactive overlay (menu, text entry, exit dialog, picture bar) needs the desktop
+/// window, ignoring passive widgets and banners (FPS counter, pedal bars, toast notes, trophies).
 bool InteractiveVisible();
 
 /// Present thread: draws into `view` (layout ColorAttachmentOptimal).
