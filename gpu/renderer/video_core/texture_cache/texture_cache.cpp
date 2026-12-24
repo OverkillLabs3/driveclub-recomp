@@ -1059,17 +1059,34 @@ ImageView& TextureCache::FindRenderTarget(ImageId image_id, const ImageDesc& des
     UpdateImage(image_id);
 
     // Register meta data for this color buffer
+    static const bool replace_kind = [] {
+        const char* v = std::getenv("DC_META_REPLACE_KIND");
+        return !(v && v[0] == '0');
+    }();
     if (desc.info.meta_info.cmask_addr) {
-        DcCmaskMetadata::Register(metadata_mutex, surface_metas, desc.info.meta_info.cmask_addr,
-                                 MetaDataInfo{.type = MetaType::CMask}, MetaType::CMask,
-                                 MetaType::CpuRevokedCMask);
+        // A colour target's CMASK can reuse an address previously registered as HTILE or FMASK
+        // (e.g. the 768x512 reflection/mirror HDR target on track switch in VR). Without replacing
+        // the kind, IsColorMetaCleared rejects the stale HTILE entry and the target stops clearing.
+        const auto old_kind = DcCmaskMetadata::Register(
+            metadata_mutex, surface_metas, desc.info.meta_info.cmask_addr,
+            MetaDataInfo{.type = MetaType::CMask}, MetaType::CMask, MetaType::CpuRevokedCMask,
+            replace_kind);
+        if (old_kind) {
+            static std::atomic<int> told{0};
+            if (told.fetch_add(1) < 4) {
+                std::printf("GPU: the CMASK of a %ux%u colour target at %#llx replaces metadata of kind %d there "
+                            "(DC_META_REPLACE_KIND=0 turns this off)\n",
+                            image.info.size.width, image.info.size.height,
+                            static_cast<unsigned long long>(desc.info.meta_info.cmask_addr), int(*old_kind));
+            }
+        }
         image.info.meta_info.cmask_addr = desc.info.meta_info.cmask_addr;
     }
 
     if (desc.info.meta_info.fmask_addr) {
         DcCmaskMetadata::Register(metadata_mutex, surface_metas, desc.info.meta_info.fmask_addr,
                                  MetaDataInfo{.type = MetaType::FMask}, MetaType::CMask,
-                                 MetaType::CpuRevokedCMask);
+                                 MetaType::CpuRevokedCMask, replace_kind);
         image.info.meta_info.fmask_addr = desc.info.meta_info.fmask_addr;
     }
 
