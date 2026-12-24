@@ -871,11 +871,13 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
     // VR: the headset takes the display buffer at its own size (the output resolution).
     // With the HUD drawn apart the window shows the scene and the HUD put together again.
     vk::Extent2D window_size = image_size; // VR: the window's picture may be another size (one eye at 16:9)
+    const bool want_skip_mirror = DcVr::MirrorOff() && !frame->is_hdr && !hdr_output &&
+                                  !DcOverlay::InteractiveVisible() && !frame_generator->Wanted();
     bool vr_captured = false;
     if (const VkImageView whole = DcVr::NoteFrame(cmdbuf, frame->image, frame->is_hdr ? vk::ImageView{} : image_view,
                                                   alpha_view, VkFormat(view_info.format), image_size.width,
                                                   image_size.height, &window_size.width, &window_size.height,
-                                                  &vr_captured)) {
+                                                  &vr_captured, want_skip_mirror)) {
         image_view = vk::ImageView(whole);
     }
     DcFrame::NoteOutput(image_size.width, image_size.height);
@@ -883,8 +885,7 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
     expected_ratio = static_cast<float>(image_size.width) / static_cast<float>(image_size.height);
     vr_window_ratio = DcVr::Active() ? expected_ratio : 0.0f;
 
-    const bool skip_mirror = vr_captured && DcVr::MirrorOff() && !frame->is_hdr && !hdr_output &&
-                             !DcOverlay::Visible() && !frame_generator->Wanted();
+    const bool skip_mirror = vr_captured && want_skip_mirror;
     frame->vr_mirror_skipped = skip_mirror;
     bool neural_changed_final_frame = false;
     frame->hdr_ready = false;
@@ -1703,7 +1704,7 @@ std::string TakeShotRequest() {
 } // namespace
 
 bool Presenter::PresentImage(Frame* frame, vk::Image image, bool last, bool notify_launcher) {
-    const bool skip_mirror = last && frame->vr_mirror_skipped && !DcOverlay::Visible();
+    const bool skip_mirror = last && frame->vr_mirror_skipped;
     if (skip_mirror) {
         const u32 win_w = window.GetWidth();
         const u32 win_h = window.GetHeight();

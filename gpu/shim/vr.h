@@ -134,7 +134,7 @@ void TakeScene(VkCommandBuffer cmd, VkImage display, VkFormat format, uint32_t w
 VkImageView NoteFrame(VkCommandBuffer cmd, VkImage frame, VkImageView display_view, VkImageView alpha_view,
                       VkFormat display_format, uint32_t display_width, uint32_t display_height,
                       uint32_t* window_width = nullptr, uint32_t* window_height = nullptr,
-                      bool* vr_captured = nullptr);
+                      bool* vr_captured = nullptr, bool skip_window = false);
 /// Present: `image` (the window's picture, TRANSFER_SRC_OPTIMAL) is the fallback when the frame has no picture.
 void RecordFrame(VkCommandBuffer cmd, VkImage image, uint32_t width, uint32_t height);
 /// After the present submission (under the queue's submit lock): the headset's layer goes out.
