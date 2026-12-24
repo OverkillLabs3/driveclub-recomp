@@ -206,6 +206,23 @@ int main(int argc, char** argv) {
                         true) == Kind::CMask);
         assert(Query(meta, reused, a, Kind::Revoked) == Kind::HTile &&
                reused.at(a).clear_mask == 2);
+        // Symmetric reuse: a colour target's CMASK reusing a stale HTILE or FMASK address
+        // replaces the entry when replace_kind=true so colour fast-clears keep working, and
+        // evicting the old depth target must not wipe the live CMASK.
+        assert(Register(meta, reused, a, Entry{Kind::CMask, 0}, Kind::CMask, Kind::Revoked,
+                        true) == Kind::HTile);
+        assert(Query(meta, reused, a, Kind::Revoked) == Kind::CMask &&
+               reused.at(a).clear_mask == 0);
+        assert(Clear(meta, reused, a, Kind::Revoked) &&
+               Cleared(meta, reused, a, 0, Kind::Revoked));
+        EraseOwned(meta, reused, std::uint64_t{0}, std::uint64_t{0}, a, Kind::CMask,
+                   Kind::FMask, Kind::HTile, Kind::Revoked);
+        assert(Query(meta, reused, a, Kind::Revoked) == Kind::CMask);
+        assert(Register(meta, reused, a, Entry{Kind::FMask, 0}, Kind::CMask, Kind::Revoked,
+                        true) == Kind::CMask);
+        assert(Register(meta, reused, a, Entry{Kind::CMask, 0}, Kind::CMask, Kind::Revoked,
+                        true) == Kind::FMask);
+        assert(Query(meta, reused, a, Kind::Revoked) == Kind::CMask);
     }
     std::puts("PASS: forced GC/deferred callback, two-thread leaf ordering, "
               "concurrent registry stress, tombstone queries, clear-state "
