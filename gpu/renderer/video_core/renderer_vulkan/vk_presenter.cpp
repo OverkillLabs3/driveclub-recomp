@@ -871,9 +871,11 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
     // VR: the headset takes the display buffer at its own size (the output resolution).
     // With the HUD drawn apart the window shows the scene and the HUD put together again.
     vk::Extent2D window_size = image_size; // VR: the window's picture may be another size (one eye at 16:9)
+    bool vr_captured = false;
     if (const VkImageView whole = DcVr::NoteFrame(cmdbuf, frame->image, frame->is_hdr ? vk::ImageView{} : image_view,
                                                   alpha_view, VkFormat(view_info.format), image_size.width,
-                                                  image_size.height, &window_size.width, &window_size.height)) {
+                                                  image_size.height, &window_size.width, &window_size.height,
+                                                  &vr_captured)) {
         image_view = vk::ImageView(whole);
     }
     DcFrame::NoteOutput(image_size.width, image_size.height);
@@ -881,90 +883,96 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
     expected_ratio = static_cast<float>(image_size.width) / static_cast<float>(image_size.height);
     vr_window_ratio = DcVr::Active() ? expected_ratio : 0.0f;
 
-    image_view = fsr_pass.Render(cmdbuf, image_view, image_size, {frame->width, frame->height},
-                                 fsr_settings, frame->is_hdr);
-
-    // Vulkan has no sRGB variant of the 10-bit format, so an A2R10G10B10Srgb buffer reaches
-    // the post process pass still sRGB encoded and has to be decoded there instead.
-    pp_settings.srgb_input =
-        attribute.attrib.pixel_format == Libraries::VideoOut::PixelFormat::A2R10G10B10Srgb;
-    // TV gamma: the game was made for TVs that decode with 2.4, PC displays decode sRGB
-    // (about 2.2) and showed it washed out. The encoded values to the power gamma / 2.2 look on a PC
-    // display as the picture did on a display of that gamma (2.4 by default, 2.2 as encoded).
-    // Then contrast around mid grey and brightness, all from picture.ini or F4 while playing.
-    // SDR only (HDR maps the picture itself).
-    const auto& picture = DcSettings::Get();
-    pp_settings.power = hdr_output ? 1.0f : float(picture.picture_gamma.load()) / 220.0f;
-    pp_settings.contrast = hdr_output ? 1.0f : float(picture.picture_contrast.load()) / 100.0f;
-    pp_settings.brightness = hdr_output ? 0.0f : float(picture.picture_brightness.load()) / 400.0f;
-    pp_pass.Render(cmdbuf, image_view, image_size, *frame, pp_settings);
-
-    // Neural rendering on the finished, display-referred frame (the UI is in it), before the HDR conversion.
-    const bool neural_changed_final_frame =
-        !frame->is_hdr &&
-        neural->Record(cmdbuf, DcNeural::Present,
-                       {frame->image, frame->image_view, FrameGenerator::ColorFormat, frame->width,
-                        frame->height, false, false},
-                       {}, false);
-
-    // HDR output: the overlay over the SDR frame, then the frame and the game's picture
-    // before its UI into the HDR10 image presented in its place.
+    const bool skip_mirror = vr_captured && DcVr::MirrorOff() && !frame->is_hdr && !hdr_output &&
+                             !DcOverlay::Visible() && !frame_generator->Wanted();
+    frame->vr_mirror_skipped = skip_mirror;
+    bool neural_changed_final_frame = false;
     frame->hdr_ready = false;
-    if (hdr_output && frame->hdr_image) {
-        const auto frame_barrier = [&](vk::Image image, vk::ImageLayout from, vk::ImageLayout to,
-                                       vk::PipelineStageFlags2 src, vk::AccessFlags2 src_access,
-                                       vk::PipelineStageFlags2 dst, vk::AccessFlags2 dst_access) {
-            const vk::ImageMemoryBarrier2 b{
-                .srcStageMask = src,
-                .srcAccessMask = src_access,
-                .dstStageMask = dst,
-                .dstAccessMask = dst_access,
-                .oldLayout = from,
-                .newLayout = to,
-                .image = image,
-                .subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1},
+    if (!skip_mirror) {
+        image_view = fsr_pass.Render(cmdbuf, image_view, image_size, {frame->width, frame->height},
+                                     fsr_settings, frame->is_hdr);
+
+        // Vulkan has no sRGB variant of the 10-bit format, so an A2R10G10B10Srgb buffer reaches
+        // the post process pass still sRGB encoded and has to be decoded there instead.
+        pp_settings.srgb_input =
+            attribute.attrib.pixel_format == Libraries::VideoOut::PixelFormat::A2R10G10B10Srgb;
+        // TV gamma: the game was made for TVs that decode with 2.4, PC displays decode sRGB
+        // (about 2.2) and showed it washed out. The encoded values to the power gamma / 2.2 look on a PC
+        // display as the picture did on a display of that gamma (2.4 by default, 2.2 as encoded).
+        // Then contrast around mid grey and brightness, all from picture.ini or F4 while playing.
+        // SDR only (HDR maps the picture itself).
+        const auto& picture = DcSettings::Get();
+        pp_settings.power = hdr_output ? 1.0f : float(picture.picture_gamma.load()) / 220.0f;
+        pp_settings.contrast = hdr_output ? 1.0f : float(picture.picture_contrast.load()) / 100.0f;
+        pp_settings.brightness = hdr_output ? 0.0f : float(picture.picture_brightness.load()) / 400.0f;
+        pp_pass.Render(cmdbuf, image_view, image_size, *frame, pp_settings);
+
+        // Neural rendering on the finished, display-referred frame (the UI is in it), before the HDR conversion.
+        neural_changed_final_frame =
+            !frame->is_hdr &&
+            neural->Record(cmdbuf, DcNeural::Present,
+                           {frame->image, frame->image_view, FrameGenerator::ColorFormat, frame->width,
+                            frame->height, false, false},
+                           {}, false);
+
+        // HDR output: the overlay over the SDR frame, then the frame and the game's picture
+        // before its UI into the HDR10 image presented in its place.
+        if (hdr_output && frame->hdr_image) {
+            const auto frame_barrier = [&](vk::Image image, vk::ImageLayout from, vk::ImageLayout to,
+                                           vk::PipelineStageFlags2 src, vk::AccessFlags2 src_access,
+                                           vk::PipelineStageFlags2 dst, vk::AccessFlags2 dst_access) {
+                const vk::ImageMemoryBarrier2 b{
+                    .srcStageMask = src,
+                    .srcAccessMask = src_access,
+                    .dstStageMask = dst,
+                    .dstAccessMask = dst_access,
+                    .oldLayout = from,
+                    .newLayout = to,
+                    .image = image,
+                    .subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1},
+                };
+                cmdbuf.pipelineBarrier2({.imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &b});
             };
-            cmdbuf.pipelineBarrier2({.imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &b});
-        };
-        const auto attachment = vk::PipelineStageFlagBits2::eColorAttachmentOutput;
-        const auto write = vk::AccessFlagBits2::eColorAttachmentWrite;
-        const auto read_access = vk::AccessFlagBits2::eColorAttachmentRead | write;
-        if (DcOverlay::Visible()) {
-            frame_barrier(frame->image, vk::ImageLayout::eGeneral,
-                          vk::ImageLayout::eColorAttachmentOptimal, attachment, write, attachment,
-                          read_access);
-            DcOverlay::Render(cmdbuf, frame->image_view, {frame->width, frame->height});
-            frame_barrier(frame->image, vk::ImageLayout::eColorAttachmentOptimal,
-                          vk::ImageLayout::eShaderReadOnlyOptimal, attachment, write,
-                          vk::PipelineStageFlagBits2::eFragmentShader,
-                          vk::AccessFlagBits2::eShaderRead);
-        } else {
-            frame_barrier(frame->image, vk::ImageLayout::eGeneral,
-                          vk::ImageLayout::eShaderReadOnlyOptimal, attachment, write,
-                          vk::PipelineStageFlagBits2::eFragmentShader,
-                          vk::AccessFlagBits2::eShaderRead);
+            const auto attachment = vk::PipelineStageFlagBits2::eColorAttachmentOutput;
+            const auto write = vk::AccessFlagBits2::eColorAttachmentWrite;
+            const auto read_access = vk::AccessFlagBits2::eColorAttachmentRead | write;
+            if (DcOverlay::Visible()) {
+                frame_barrier(frame->image, vk::ImageLayout::eGeneral,
+                              vk::ImageLayout::eColorAttachmentOptimal, attachment, write, attachment,
+                              read_access);
+                DcOverlay::Render(cmdbuf, frame->image_view, {frame->width, frame->height});
+                frame_barrier(frame->image, vk::ImageLayout::eColorAttachmentOptimal,
+                              vk::ImageLayout::eShaderReadOnlyOptimal, attachment, write,
+                              vk::PipelineStageFlagBits2::eFragmentShader,
+                              vk::AccessFlagBits2::eShaderRead);
+            } else {
+                frame_barrier(frame->image, vk::ImageLayout::eGeneral,
+                              vk::ImageLayout::eShaderReadOnlyOptimal, attachment, write,
+                              vk::PipelineStageFlagBits2::eFragmentShader,
+                              vk::AccessFlagBits2::eShaderRead);
+            }
+            frame_barrier(frame->hdr_image, vk::ImageLayout::eUndefined,
+                          vk::ImageLayout::eColorAttachmentOptimal, vk::PipelineStageFlagBits2::eAllCommands,
+                          vk::AccessFlagBits2::eNone, attachment, write);
+            const vk::ImageView hudless = rasterizer->HdrHudless(cpu_address);
+            const vk::ImageView scene = rasterizer->HdrScene(cpu_address);
+            const auto& s = DcSettings::Get();
+            const HostPasses::HdrPass::Params params{
+                .paper_nits = s.hdr_paper.load(),
+                .peak_nits = s.hdr_peak.load(),
+                .has_hudless = hudless ? 1.0f : 0.0f,
+            };
+            hdr_pass.Render(cmdbuf, frame->image_view, hudless, scene, frame->hdr_view,
+                            {frame->width, frame->height}, params);
+            frame_barrier(frame->hdr_image, vk::ImageLayout::eColorAttachmentOptimal,
+                          vk::ImageLayout::eGeneral, attachment, write,
+                          vk::PipelineStageFlagBits2::eAllCommands, vk::AccessFlagBits2::eMemoryRead);
+            frame_barrier(frame->image, vk::ImageLayout::eShaderReadOnlyOptimal, vk::ImageLayout::eGeneral,
+                          vk::PipelineStageFlagBits2::eFragmentShader, vk::AccessFlagBits2::eShaderRead,
+                          vk::PipelineStageFlagBits2::eAllCommands,
+                          vk::AccessFlagBits2::eMemoryRead | vk::AccessFlagBits2::eMemoryWrite);
+            frame->hdr_ready = true;
         }
-        frame_barrier(frame->hdr_image, vk::ImageLayout::eUndefined,
-                      vk::ImageLayout::eColorAttachmentOptimal, vk::PipelineStageFlagBits2::eAllCommands,
-                      vk::AccessFlagBits2::eNone, attachment, write);
-        const vk::ImageView hudless = rasterizer->HdrHudless(cpu_address);
-        const vk::ImageView scene = rasterizer->HdrScene(cpu_address);
-        const auto& s = DcSettings::Get();
-        const HostPasses::HdrPass::Params params{
-            .paper_nits = s.hdr_paper.load(),
-            .peak_nits = s.hdr_peak.load(),
-            .has_hudless = hudless ? 1.0f : 0.0f,
-        };
-        hdr_pass.Render(cmdbuf, frame->image_view, hudless, scene, frame->hdr_view,
-                        {frame->width, frame->height}, params);
-        frame_barrier(frame->hdr_image, vk::ImageLayout::eColorAttachmentOptimal,
-                      vk::ImageLayout::eGeneral, attachment, write,
-                      vk::PipelineStageFlagBits2::eAllCommands, vk::AccessFlagBits2::eMemoryRead);
-        frame_barrier(frame->image, vk::ImageLayout::eShaderReadOnlyOptimal, vk::ImageLayout::eGeneral,
-                      vk::PipelineStageFlagBits2::eFragmentShader, vk::AccessFlagBits2::eShaderRead,
-                      vk::PipelineStageFlagBits2::eAllCommands,
-                      vk::AccessFlagBits2::eMemoryRead | vk::AccessFlagBits2::eMemoryWrite);
-        frame->hdr_ready = true;
     }
 
     // frame generation: the frames between the previous frame and this one.
@@ -1695,6 +1703,103 @@ std::string TakeShotRequest() {
 } // namespace
 
 bool Presenter::PresentImage(Frame* frame, vk::Image image, bool last, bool notify_launcher) {
+    const bool skip_mirror = last && frame->vr_mirror_skipped && !DcOverlay::Visible();
+    if (skip_mirror) {
+        const u32 win_w = window.GetWidth();
+        const u32 win_h = window.GetHeight();
+        const bool resized = win_w != 0 && win_h != 0 &&
+                             (win_w != vr_mirror_cleared_w || win_h != vr_mirror_cleared_h);
+        const bool need_clear = (!vr_mirror_cleared || resized) && win_w != 0 && win_h != 0;
+        bool clear_acquired = false;
+        if (need_clear) {
+            clear_acquired = swapchain.AcquireNextImage();
+            if (!clear_acquired) {
+                swapchain.Recreate(win_w, win_h);
+                clear_acquired = swapchain.AcquireNextImage();
+            }
+        }
+        const auto reset_result = instance.GetDevice().resetFences(frame->present_done);
+        ASSERT_MSG(reset_result == vk::Result::eSuccess,
+                   "Unexpected error resetting present done fence: {}",
+                   vk::to_string(reset_result));
+        auto& scheduler = present_scheduler;
+        Reflex::SetRecordingFrameId(frame->reflex_frame_id);
+        scheduler.SetFrameId(frame->reflex_frame_id);
+        const auto cmdbuf = scheduler.CommandBuffer();
+        if (clear_acquired) {
+            const vk::Extent2D extent = swapchain.GetExtent();
+            DcFrame::NoteDisplay(extent.width, extent.height);
+            SetExpectedGameSize(s32(extent.width), s32(extent.height));
+            const vk::Image swapchain_image = swapchain.Image();
+            const vk::ImageSubresourceRange color_range{
+                .aspectMask = vk::ImageAspectFlagBits::eColor,
+                .baseMipLevel = 0,
+                .levelCount = 1,
+                .baseArrayLayer = 0,
+                .layerCount = VK_REMAINING_ARRAY_LAYERS,
+            };
+            const vk::ImageMemoryBarrier to_clear{
+                .srcAccessMask = vk::AccessFlagBits::eNone,
+                .dstAccessMask = vk::AccessFlagBits::eTransferWrite,
+                .oldLayout = vk::ImageLayout::eUndefined,
+                .newLayout = vk::ImageLayout::eTransferDstOptimal,
+                .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                .image = swapchain_image,
+                .subresourceRange = color_range,
+            };
+            cmdbuf.pipelineBarrier(vk::PipelineStageFlagBits::eTopOfPipe,
+                                   vk::PipelineStageFlagBits::eTransfer,
+                                   vk::DependencyFlagBits::eByRegion, {}, {}, to_clear);
+            const vk::ClearColorValue black{std::array<float, 4>{0.0f, 0.0f, 0.0f, 1.0f}};
+            cmdbuf.clearColorImage(swapchain_image, vk::ImageLayout::eTransferDstOptimal, black,
+                                   color_range);
+            const vk::ImageMemoryBarrier to_present{
+                .srcAccessMask = vk::AccessFlagBits::eTransferWrite,
+                .dstAccessMask = vk::AccessFlagBits::eNone,
+                .oldLayout = vk::ImageLayout::eTransferDstOptimal,
+                .newLayout = vk::ImageLayout::ePresentSrcKHR,
+                .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                .image = swapchain_image,
+                .subresourceRange = color_range,
+            };
+            cmdbuf.pipelineBarrier(vk::PipelineStageFlagBits::eTransfer,
+                                   vk::PipelineStageFlagBits::eBottomOfPipe,
+                                   vk::DependencyFlagBits::eByRegion, {}, {}, to_present);
+        }
+        DcVr::g_queue_mutex = &Scheduler::submit_mutex;
+        DcVr::RecordFrame(cmdbuf, image, frame->width, frame->height);
+        DcOverlay::NotePresent();
+        SubmitInfo info{};
+        if (clear_acquired) {
+            info.AddWait(swapchain.GetImageAcquiredSemaphore());
+            info.AddSignal(swapchain.GetPresentReadySemaphore());
+        }
+        info.AddWait(frame->ready_semaphore, frame->ready_tick);
+        info.AddSignal(frame->present_done);
+        scheduler.Flush(info);
+        Reflex::TraceCpuPresent(frame->content_frame_id);
+        {
+            std::scoped_lock submit_lock{Scheduler::submit_mutex};
+            DcVr::AfterSubmit();
+            if (clear_acquired) {
+                if (swapchain.Present()) {
+                    vr_mirror_cleared = true;
+                    vr_mirror_cleared_w = win_w;
+                    vr_mirror_cleared_h = win_h;
+                } else if (window.GetWidth() != 0 && window.GetHeight() != 0) {
+                    swapchain.Recreate(window.GetWidth(), window.GetHeight());
+                }
+            }
+            if (notify_launcher) {
+                DcLauncherReady::GameFramePresented(true, false);
+            }
+        }
+        return true;
+    }
+    vr_mirror_cleared = false;
+
     if (!swapchain.AcquireNextImage()) {
         swapchain.Recreate(window.GetWidth(), window.GetHeight());
         if (!swapchain.AcquireNextImage()) {
