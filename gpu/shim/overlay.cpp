@@ -1050,6 +1050,11 @@ bool Visible() {
                            DcSettings::Get().show_pedals || picture_row >= 0);
 }
 
+bool InteractiveVisible() {
+    return initialized && (runtime_exit_captures() || menu_open || text_entry_active || note_active ||
+                           trophy_active || picture_row >= 0);
+}
+
 void Trophy(int id, int grade, const std::string& title, const std::string& description) {
     std::vector<ImU32> icon = LoadTrophyIcon(id);
     std::scoped_lock lock{imgui_mutex};

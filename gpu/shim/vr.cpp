@@ -2551,10 +2551,14 @@ void ReadKeys() {
         std::fflush(stdout);
     }
     was_smaa = smaa_down;
-    // Ctrl+M: toggle the desktop monitor mirror off and on while playing in VR.
+    // Ctrl+M: toggle the desktop monitor mirror off and on while playing in VR (respects DC_HOTKEYS=0).
+    static const bool hotkeys_off = [] {
+        const char* v = std::getenv("DC_HOTKEYS");
+        return v && v[0] == '0';
+    }();
     static bool was_mirror = false;
     const bool ctrl = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
-    const bool mirror_down = DcVr::Active() && ctrl && (GetAsyncKeyState('M') & 0x8000) != 0;
+    const bool mirror_down = !hotkeys_off && DcVr::Active() && ctrl && (GetAsyncKeyState('M') & 0x8000) != 0;
     if (mirror_down && !was_mirror) {
         const bool now_on = DcVr::MirrorOff(); // off now -> turn on
         mirror_key.store(now_on ? 1 : 0, std::memory_order_relaxed);
@@ -3919,7 +3923,7 @@ bool ScenePicture(VkCommandBuffer cmd, VkImageView scene_view, GpuImage& out, bo
 
 VkImageView NoteFrame(VkCommandBuffer cmd, VkImage frame, VkImageView display_view, VkImageView alpha_view,
                       VkFormat display_format, uint32_t display_width, uint32_t display_height,
-                      uint32_t* window_width, uint32_t* window_height, bool* vr_captured) {
+                      uint32_t* window_width, uint32_t* window_height, bool* vr_captured, bool skip_window) {
     if (vr_captured) {
         *vr_captured = false;
     }
@@ -4095,7 +4099,7 @@ VkImageView NoteFrame(VkCommandBuffer cmd, VkImage frame, VkImageView display_vi
             if (vr_captured) {
                 *vr_captured = true;
             }
-            if (MirrorOff()) {
+            if (skip_window) {
                 return VK_NULL_HANDLE;
             }
             if (const VkImageView window = WindowPicture(cmd, alpha_view, window_scene, 0, encode, display_width,
@@ -4134,7 +4138,7 @@ VkImageView NoteFrame(VkCommandBuffer cmd, VkImage frame, VkImageView display_vi
         *vr_captured = true;
     }
     DumpPictures(cmd, entry->picture, display_width, display_height, camera.found ? camera.eye : -1);
-    if (MirrorOff()) {
+    if (skip_window) {
         return VK_NULL_HANDLE;
     }
     // the window: the menus' canvas stretched back to 16:9, or a frame of the driver's view drawn whole (its band)
