@@ -1051,8 +1051,7 @@ bool Visible() {
 }
 
 bool InteractiveVisible() {
-    return initialized && (runtime_exit_captures() || menu_open || text_entry_active || note_active ||
-                           trophy_active || picture_row >= 0);
+    return initialized && (runtime_exit_captures() || menu_open || text_entry_active || picture_row >= 0);
 }
 
 void Trophy(int id, int grade, const std::string& title, const std::string& description) {
