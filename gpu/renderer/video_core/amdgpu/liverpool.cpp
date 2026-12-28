@@ -4,6 +4,7 @@
 
 #include "helper_threads.h"
 #include <chrono>
+#include <thread>
 #include <pthread.h>
 #ifndef _WIN32
 #include <sys/resource.h>
@@ -63,6 +64,26 @@ extern "C" int runtime_memory_read_backing(uintptr_t address, void* data, uint64
 // DC_LABEL_VIEW_GPU_ONLY (default on): the 32nd poll reads through the view only when the GPU wrote (or a download is
 // under way for) the label's bytes; for any other label the backing already holds the latest value, and the view
 // read only forced a synchronous download of the page's other GPU data.
+// DC_GCP_IDLE (default on Linux =1, =0 off): when every resumed queue only re-polls an unmet
+// WaitRegMem, spin DC_GCP_IDLE_SPIN_US (20 us) with pause then sleep DC_GCP_IDLE_US (50 us).
+// Frees a 3.5 GHz core and ~2-3 W under power-limited APUs (Steam Deck) without losing wakeups.
+static thread_local u64 gcp_idle_yields = 0;
+static bool GcpIdleOn() {
+    static const bool on = [] {
+        const char* e = std::getenv("DC_GCP_IDLE");
+#ifdef __linux__
+        return !(e && e[0] == '0');
+#else
+        return e && e[0] == '1';
+#endif
+    }();
+    return on;
+}
+static u32 GcpEnvUs(const char* name, u32 def) {
+    const char* e = std::getenv(name);
+    return e ? static_cast<u32>(std::max(0, std::atoi(e))) : def;
+}
+
 static bool TestWaitRegMem(const PM4CmdWaitRegMem* wait, std::span<const u32> regs, u32& polls,
                            Vulkan::Rasterizer* rasterizer) {
     if (wait->mem_space.Value() != PM4CmdWaitRegMem::MemSpace::Memory) {
@@ -272,6 +293,11 @@ void Liverpool::Process(std::stop_token stoken) {
         VideoCore::StartCapture();
 
         curr_qid = -1;
+        static const bool gcp_idle = GcpIdleOn();
+        static const auto gcp_spin = std::chrono::microseconds(GcpEnvUs("DC_GCP_IDLE_SPIN_US", 20));
+        static const auto gcp_sleep = std::chrono::microseconds(GcpEnvUs("DC_GCP_IDLE_US", 50));
+        u32 gcp_streak = 0;
+        std::chrono::steady_clock::time_point gcp_since{};
 
         while (num_submits || num_commands) {
             ProcessCommands();
@@ -288,7 +314,24 @@ void Liverpool::Process(std::stop_token stoken) {
                 }
                 task = queue.submits.front();
             }
+            const u64 gcp_y0 = gcp_idle_yields;
             task.resume();
+            if (gcp_idle) {
+                if (!task.done() && gcp_idle_yields != gcp_y0 && !num_commands) {
+                    if (++gcp_streak >= num_submits) {
+                        const auto now = std::chrono::steady_clock::now();
+                        if (gcp_streak == num_submits) {
+                            gcp_since = now;
+                        } else if (now - gcp_since >= gcp_spin) {
+                            std::this_thread::sleep_for(gcp_sleep);
+                        } else {
+                            DcCpu::Pause();
+                        }
+                    }
+                } else {
+                    gcp_streak = 0;
+                }
+            }
 
             if (task.done()) {
                 task.destroy();
@@ -1488,6 +1531,7 @@ Liverpool::Task Liverpool::ProcessGraphics(std::span<const u32> dcb, std::span<c
                         rasterizer->DrainDrawPipe(static_cast<u32>(opcode));
                         continue;
                     }
+                    if (polls > 1) ++gcp_idle_yields;
                     YIELD_GFX();
                 }
                 break;
@@ -1935,6 +1979,7 @@ Liverpool::Task Liverpool::ProcessCompute(std::span<const u32> acb, u32 vqid) {
             WaitRegMemTimer timer{1};
             while (!TestWaitRegMem(wait_reg_mem, regs.reg_array, polls, rasterizer)) {
                 timer.Begin();
+                if (polls > 1) ++gcp_idle_yields;
                 YIELD_ASC(vqid);
             }
             break;

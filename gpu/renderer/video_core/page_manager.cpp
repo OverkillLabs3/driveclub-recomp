@@ -32,7 +32,7 @@ extern "C" int runtime_scene_debug_time(float* hours, float* compression); // sr
 #ifndef _WIN64
 #include <sys/mman.h>
 #include "common/adaptive_mutex.h"
-#if defined(__APPLE__) && defined(__x86_64__)
+#if (defined(__APPLE__) || defined(__linux__)) && defined(__x86_64__)
 #include <sys/ucontext.h>
 #include <immintrin.h>
 #include "common/decoder.h"
@@ -69,10 +69,10 @@ namespace VideoCore {
 constexpr size_t PM_PAGE_SIZE = 4_KB;
 constexpr size_t PM_PAGE_BITS = 12;
 
-#if (defined(_WIN64) || (defined(__APPLE__) && defined(__x86_64__)))
-#if defined(__APPLE__)
-// macOS (x86_64 under Rosetta 2): the emulation below works on a Windows-shaped register context. It is
-// filled from the signal's ucontext and written back after an emulated instruction (MacContext).
+#if (defined(_WIN64) || ((defined(__APPLE__) || defined(__linux__)) && defined(__x86_64__)))
+#if defined(__APPLE__) || defined(__linux__)
+// POSIX x86_64 (macOS / Linux): the emulation below works on a Windows-shaped register context. It is
+// filled from the signal's ucontext and written back after an emulated instruction.
 using DWORD = u32;
 using DWORD64 = u64;
 struct M128A {
@@ -123,6 +123,86 @@ struct MacContext {
         ss.__rflags = (ss.__rflags & ~u64(0xFFFFFFFFu)) | ctx.EFlags;
         fs.__fpu_mxcsr = ctx.MxCsr;
         std::memcpy(&fs.__fpu_xmm0, &ctx.Xmm0, 16 * sizeof(M128A));
+    }
+};
+#elif defined(__linux__)
+// Linux x86_64 ucontext_t adapter for EmulateNonGpuLoadCtx / EmulateNonGpuStoreCtx.
+struct LinuxContext {
+    ucontext_t* uc;
+    CONTEXT ctx{};
+    M128A ymm_buf[16]{};
+    u64 xfeatures = 0;
+    u64 xstate_bv = 0;
+    bool has_xsave = false;
+    bool has_ymm = false;
+    explicit LinuxContext(void* context) : uc{static_cast<ucontext_t*>(context)} {
+        const auto* gr = uc->uc_mcontext.gregs;
+        ctx.Rax = u64(gr[REG_RAX]); ctx.Rbx = u64(gr[REG_RBX]);
+        ctx.Rcx = u64(gr[REG_RCX]); ctx.Rdx = u64(gr[REG_RDX]);
+        ctx.Rsi = u64(gr[REG_RSI]); ctx.Rdi = u64(gr[REG_RDI]);
+        ctx.Rbp = u64(gr[REG_RBP]); ctx.Rsp = u64(gr[REG_RSP]);
+        ctx.R8  = u64(gr[REG_R8]);  ctx.R9  = u64(gr[REG_R9]);
+        ctx.R10 = u64(gr[REG_R10]); ctx.R11 = u64(gr[REG_R11]);
+        ctx.R12 = u64(gr[REG_R12]); ctx.R13 = u64(gr[REG_R13]);
+        ctx.R14 = u64(gr[REG_R14]); ctx.R15 = u64(gr[REG_R15]);
+        ctx.Rip = u64(gr[REG_RIP]);
+        ctx.EFlags = DWORD(gr[REG_EFL]);
+        if (auto* fp = uc->uc_mcontext.fpregs) {
+            ctx.MxCsr = fp->mxcsr;
+            // Linux x86_64 XSAVE header: _fpx_sw_bytes at offset 464, xstate_bv at 512, xcomp_bv at 520, ymmh at 576.
+            const auto* raw = reinterpret_cast<const u8*>(fp);
+            u32 magic1 = 0, xstate_size = 0;
+            std::memcpy(&magic1, raw + 464, 4);
+            std::memcpy(&xfeatures, raw + 472, 8);
+            std::memcpy(&xstate_size, raw + 480, 4);
+            if (magic1 == 0x46505853u && xstate_size >= 576u) {
+                u64 xcomp_bv = 0;
+                std::memcpy(&xstate_bv, raw + 512, 8);
+                std::memcpy(&xcomp_bv, raw + 520, 8);
+                if (xcomp_bv == 0) {
+                    has_xsave = true;
+                }
+            }
+            if (!has_xsave || (xstate_bv & 2ull) != 0) {
+                std::memcpy(&ctx.Xmm0, &fp->_xmm[0], 16 * sizeof(M128A));
+            }
+            if (has_xsave && (xfeatures & 4ull) != 0 && xstate_size >= 832u) {
+                has_ymm = true;
+                if ((xstate_bv & 4ull) != 0) {
+                    std::memcpy(ymm_buf, raw + 576, 16 * sizeof(M128A));
+                }
+                ctx.ymm_upper = ymm_buf;
+                ctx.ContextFlags = CONTEXT_XSTATE;
+            }
+        }
+    }
+    void WriteBack() {
+        auto* gr = uc->uc_mcontext.gregs;
+        gr[REG_RAX] = greg_t(ctx.Rax); gr[REG_RBX] = greg_t(ctx.Rbx);
+        gr[REG_RCX] = greg_t(ctx.Rcx); gr[REG_RDX] = greg_t(ctx.Rdx);
+        gr[REG_RSI] = greg_t(ctx.Rsi); gr[REG_RDI] = greg_t(ctx.Rdi);
+        gr[REG_RBP] = greg_t(ctx.Rbp); gr[REG_RSP] = greg_t(ctx.Rsp);
+        gr[REG_R8]  = greg_t(ctx.R8);  gr[REG_R9]  = greg_t(ctx.R9);
+        gr[REG_R10] = greg_t(ctx.R10); gr[REG_R11] = greg_t(ctx.R11);
+        gr[REG_R12] = greg_t(ctx.R12); gr[REG_R13] = greg_t(ctx.R13);
+        gr[REG_R14] = greg_t(ctx.R14); gr[REG_R15] = greg_t(ctx.R15);
+        gr[REG_RIP] = greg_t(ctx.Rip);
+        gr[REG_EFL] = (gr[REG_EFL] & ~greg_t(0xFFFFFFFFu)) | greg_t(ctx.EFlags);
+        if (auto* fp = uc->uc_mcontext.fpregs) {
+            fp->mxcsr = ctx.MxCsr;
+            std::memcpy(&fp->_xmm[0], &ctx.Xmm0, 16 * sizeof(M128A));
+            if (has_xsave) {
+                auto* raw = reinterpret_cast<u8*>(fp);
+                if (xfeatures & 2ull) {
+                    xstate_bv |= 2ull;
+                }
+                if (has_ymm) {
+                    std::memcpy(raw + 576, ymm_buf, 16 * sizeof(M128A));
+                    xstate_bv |= 4ull;
+                }
+                std::memcpy(raw + 512, &xstate_bv, 8);
+            }
+        }
     }
 };
 #endif
@@ -219,7 +299,7 @@ M128A* YmmUpper(CONTEXT* ctx) {
     if ((ctx->ContextFlags & CONTEXT_XSTATE) != CONTEXT_XSTATE) {
         return nullptr;
     }
-#if defined(__APPLE__)
+#if defined(__APPLE__) || defined(__linux__)
     return ctx->ymm_upper;
 #else
     DWORD length = 0;
@@ -957,6 +1037,11 @@ bool EmulateNonGpuLoad(void* context, VAddr fault, Vulkan::Rasterizer* rasterize
     if (!EmulateNonGpuLoadCtx(&mac.ctx, fault, rasterizer)) return false;
     mac.WriteBack();
     return true;
+#elif defined(__linux__)
+    LinuxContext lx{context};
+    if (!EmulateNonGpuLoadCtx(&lx.ctx, fault, rasterizer)) return false;
+    lx.WriteBack();
+    return true;
 #else
     return EmulateNonGpuLoadCtx(static_cast<EXCEPTION_POINTERS*>(context)->ContextRecord, fault, rasterizer);
 #endif
@@ -967,6 +1052,11 @@ bool EmulateNonGpuStore(void* context, VAddr fault, Vulkan::Rasterizer* rasteriz
     MacContext mac{context};
     if (!EmulateNonGpuStoreCtx(&mac.ctx, fault, rasterizer)) return false;
     mac.WriteBack();
+    return true;
+#elif defined(__linux__)
+    LinuxContext lx{context};
+    if (!EmulateNonGpuStoreCtx(&lx.ctx, fault, rasterizer)) return false;
+    lx.WriteBack();
     return true;
 #else
     return EmulateNonGpuStoreCtx(static_cast<EXCEPTION_POINTERS*>(context)->ContextRecord, fault, rasterizer);
@@ -1055,7 +1145,7 @@ struct PageManager::Impl {
             DcStats::Timer timer{DcStats::t_write_faults};
             // The readback log names the faulting instruction for writes too (it kept the last read's before).
             DcTrace::fault_rip = Common::FaultInstructionPointer(context);
-#if (defined(_WIN64) || (defined(__APPLE__) && defined(__x86_64__)))
+#if (defined(_WIN64) || ((defined(__APPLE__) || defined(__linux__)) && defined(__x86_64__)))
             // Only faults on pages holding GPU data: CPU write tracking faults stay on the cheap path.
             if (!is_gpu_thread && FaultEmulation() && rasterizer->IsPageGpuModified(addr) &&
                 PageEmulationBudgetLeft(addr)) {
@@ -1077,7 +1167,7 @@ struct PageManager::Impl {
 #ifdef _WIN64
             DcTrace::fault_ret = *reinterpret_cast<const u64*>(((EXCEPTION_POINTERS*)context)->ContextRecord->Rsp);
 #endif
-#if (defined(_WIN64) || (defined(__APPLE__) && defined(__x86_64__)))
+#if (defined(_WIN64) || ((defined(__APPLE__) || defined(__linux__)) && defined(__x86_64__)))
             // Only read faults from GPU read protection (a page holding GPU data).
             if (!is_gpu_thread && FaultEmulation() && rasterizer->IsPageGpuModified(addr) &&
                 PageEmulationBudgetLeft(addr)) {

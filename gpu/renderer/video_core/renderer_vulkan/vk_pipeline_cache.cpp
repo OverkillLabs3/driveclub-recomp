@@ -1016,17 +1016,21 @@ PipelineCache::Result PipelineCache::GetProgram(PipelineSelection& sel, HwStage 
             std::printf("Spec memo: %.1f%% of lookups reused the previous permutation (%llu checked hits differed)\n",
                         100.0 * memo_hits / memo_lookups, static_cast<unsigned long long>(memo_mismatches));
         }
-        if (program->memo_valid && program->last_used < program->modules.size() && program->memo_key == key) {
-            const size_t idx = program->last_used;
-            if (spec_memo == 2 && !(program->modules[idx].spec ==
-                                    Shader::StageSpecialization(info, runtime_info, profile, binding))) {
-                ++memo_mismatches;
+        for (size_t s = 0; s < Program::MemoSlots; ++s) {
+            const auto& slot = program->memo_slots[s];
+            if (slot.valid && slot.perm_idx < program->modules.size() && slot.key == key) {
+                const size_t idx = slot.perm_idx;
+                if (spec_memo == 2 && !(program->modules[idx].spec ==
+                                        Shader::StageSpecialization(info, runtime_info, profile, binding))) {
+                    ++memo_mismatches;
+                }
+                ++memo_hits;
+                program->last_used = idx;
+                info.AddBindings(binding);
+                return std::make_tuple(&program->info, program->modules[idx].module,
+                                       program->modules[idx].spec.fetch_shader_data,
+                                       program->modules[idx].cache_hash);
             }
-            ++memo_hits;
-            info.AddBindings(binding);
-            return std::make_tuple(&program->info, program->modules[idx].module,
-                                   program->modules[idx].spec.fetch_shader_data,
-                                   program->modules[idx].cache_hash);
         }
     }
     auto spec = Shader::StageSpecialization(info, runtime_info, profile, binding);
@@ -1060,8 +1064,10 @@ PipelineCache::Result PipelineCache::GetProgram(PipelineSelection& sel, HwStage 
         perm_hash = it->cache_hash;
     }
     if (keyed) {
-        program->memo_key = key;
-        program->memo_valid = true;
+        auto& slot = program->memo_slots[program->memo_next++ % Program::MemoSlots];
+        slot.key = key;
+        slot.perm_idx = perm_idx;
+        slot.valid = true;
         program->last_used = perm_idx;
     }
     return std::make_tuple(&program->info, module,

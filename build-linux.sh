@@ -132,7 +132,7 @@ fi
 if [ ! -f out/libatrac9.a ] || [ -n "$(find third_party/LibAtrac9/C/src -newer out/libatrac9.a -name '*.c' -print -quit)" ]; then
     rm -rf out/atrac9 && mkdir -p out/atrac9
     for source in third_party/LibAtrac9/C/src/*.c; do
-        "$CC" -std=c99 -O2 -g -w -fPIC -c "$source" -o "out/atrac9/$(basename "${source%.c}").o"
+        "$CC" -std=c99 -O3 -ffast-math -funroll-loops -g -w -fPIC -c "$source" -o "out/atrac9/$(basename "${source%.c}").o"
     done
     ar rcs out/libatrac9.a out/atrac9/*.o
 fi

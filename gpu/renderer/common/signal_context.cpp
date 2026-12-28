@@ -66,6 +66,8 @@ static uint64_t FaultEsr(void* ctx) {
 u64 FaultInstructionPointer(void* ctx) {
 #if defined(_WIN32)
     return static_cast<u64>(((EXCEPTION_POINTERS*)ctx)->ContextRecord->Rip);
+#elif defined(__linux__) && defined(ARCH_X86_64)
+    return static_cast<u64>(((ucontext_t*)ctx)->uc_mcontext.gregs[REG_RIP]);
 #else
     return 0;
 #endif

@@ -52,9 +52,15 @@ struct Program {
     Shader::Info info;
     ModuleList modules{};
     size_t last_used = 0; ///< permutation of the previous lookup, compared first
-    /// DC_SPEC_MEMO: the specialization inputs of the lookup that chose `last_used`.
-    Shader::StageSpecializationKey memo_key;
-    bool memo_valid = false;
+    /// DC_SPEC_MEMO: 4-entry inline ring of recent specialization keys -> module indices.
+    static constexpr size_t MemoSlots = 4;
+    struct MemoEntry {
+        Shader::StageSpecializationKey key;
+        size_t perm_idx = 0;
+        bool valid = false;
+    };
+    std::array<MemoEntry, MemoSlots> memo_slots{};
+    u32 memo_next = 0;
     /// `info` as translated, for draw-preparation workers (they must not read `info`,
     /// whose user data the GPU thread rewrites every draw). Guarded by programs_mutex.
     std::unique_ptr<Shader::Info> info_template;
