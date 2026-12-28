@@ -52,8 +52,8 @@ struct Program {
     Shader::Info info;
     ModuleList modules{};
     size_t last_used = 0; ///< permutation of the previous lookup, compared first
-    /// DC_SPEC_MEMO: 4-entry inline ring of recent specialization keys -> module indices.
-    static constexpr size_t MemoSlots = 4;
+    /// DC_SPEC_MEMO: 8-entry inline ring of recent specialization keys -> module indices, MRU checked first.
+    static constexpr size_t MemoSlots = 8;
     struct MemoEntry {
         Shader::StageSpecializationKey key;
         size_t perm_idx = 0;
@@ -61,6 +61,7 @@ struct Program {
     };
     std::array<MemoEntry, MemoSlots> memo_slots{};
     u32 memo_next = 0;
+    u8 last_memo = 0;
     /// `info` as translated, for draw-preparation workers (they must not read `info`,
     /// whose user data the GPU thread rewrites every draw). Guarded by programs_mutex.
     std::unique_ptr<Shader::Info> info_template;
@@ -96,6 +97,7 @@ struct PipelineSelection {
     std::array<const Shader::Info*, MaxShaderStages> infos{};
     std::array<vk::ShaderModule, MaxShaderStages> modules{};
     std::optional<Shader::Gcn::FetchShaderData> fetch_shader{};
+    const std::optional<Shader::Gcn::FetchShaderData>* fetch_shader_ptr = nullptr;
     GraphicsPipelineKey graphics_key{};
     bool motion = false;
     DrawIndirectParams draw_indirect_params{};
@@ -157,7 +159,7 @@ public:
     const ComputePipeline* GetComputePipeline();
 
     using Result = std::tuple<const Shader::Info*, vk::ShaderModule,
-                              std::optional<Shader::Gcn::FetchShaderData>, u64>;
+                              const std::optional<Shader::Gcn::FetchShaderData>*, u64>;
     Result GetProgram(PipelineSelection& sel, Shader::HwStage stage, Shader::SwStage l_stage,
                       const Shader::ShaderParams& params, Shader::Backend::Bindings& binding);
 

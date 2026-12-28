@@ -2196,8 +2196,11 @@ void Rasterizer::DrawRecord(const GraphicsPipeline* pipeline, const PreparedDraw
                          rs.height});
     }
     const vk::Pipeline vr_handle = Vr::Multiview::Variant(handle, state.view_mask); // VR multiview: both eyes
+    const bool bind_pipe = scheduler.ShouldBindGraphicsPipeline(vr_handle);
     scheduler.Record([=](vk::CommandBuffer cmdbuf) {
-        cmdbuf.bindPipeline(vk::PipelineBindPoint::eGraphics, vr_handle);
+        if (bind_pipe) {
+            cmdbuf.bindPipeline(vk::PipelineBindPoint::eGraphics, vr_handle);
+        }
         if (is_indexed) {
             cmdbuf.drawIndexed(num_indices, num_instances, 0, s32(first_vertex), first_instance);
         } else {
@@ -2473,7 +2476,12 @@ vk::ImageView Rasterizer::HdrHudless(VAddr address) const {
 void Rasterizer::FlushLongBatch() {
     static const u32 interval = [] {
         const char* env = std::getenv("DC_FLUSH_DRAWS");
-        const long v = env ? std::atol(env) : 96;
+#ifdef __linux__
+        const long def = 512;
+#else
+        const long def = 96;
+#endif
+        const long v = env ? std::atol(env) : def;
         return v <= 0 ? 0u : u32(std::max<long>(v, 64));
     }();
     // on stage B too: while packets are in flight it owns the scheduler (two-stage pipe). Skipped there
@@ -2507,7 +2515,11 @@ bool Rasterizer::DeferFlushInPass() const {
     static const bool defer = [this] {
         const char* env = std::getenv("DC_FLUSH_IN_PASS");
         if (env && *env) return *env == '0';
+#ifdef __linux__
+        return true;
+#else
         return instance.GetDriverID() == vk::DriverId::eMoltenvk;
+#endif
     }();
     return defer;
 }
@@ -2653,8 +2665,11 @@ void Rasterizer::DrawIndirectRecord(const GraphicsPipeline* pipeline, bool is_in
     const vk::Buffer counts = count_address != 0 ? count_buffer->Handle() : vk::Buffer{};
     const u64 counts_offset = count_address != 0 ? count_offset : 0;
     const vk::Pipeline vr_handle = Vr::Multiview::Variant(handle, state.view_mask); // VR multiview: both eyes
+    const bool bind_pipe = scheduler.ShouldBindGraphicsPipeline(vr_handle);
     scheduler.Record([=](vk::CommandBuffer cmdbuf) {
-        cmdbuf.bindPipeline(vk::PipelineBindPoint::eGraphics, vr_handle);
+        if (bind_pipe) {
+            cmdbuf.bindPipeline(vk::PipelineBindPoint::eGraphics, vr_handle);
+        }
         if (is_indexed) {
             if (counts) {
                 cmdbuf.drawIndexedIndirectCount(args, args_offset, counts, counts_offset, max_count,
@@ -3404,8 +3419,15 @@ void Rasterizer::EmitVertexBuffers() {
     const bool dynamic_input = instance.IsVertexInputDynamicState();
     const u32 num_buffers = v.num_buffers;
     const bool deferred = scheduler.IsRecordingDeferred();
+    const bool bind_vi =
+        dynamic_input &&
+        scheduler.ShouldSetVertexInput(
+            std::span<const vk::VertexInputBindingDescription2EXT>{v.bindings.data(),
+                                                                   v.bindings.size()},
+            std::span<const vk::VertexInputAttributeDescription2EXT>{v.attributes.data(),
+                                                                     v.attributes.size()});
     if (!deferred) {
-        if (dynamic_input) {
+        if (bind_vi) {
             scheduler.Record([bindings = std::span<const vk::VertexInputBindingDescription2EXT>{v.bindings.data(), v.bindings.size()},
                               attributes = std::span<const vk::VertexInputAttributeDescription2EXT>{
                                   v.attributes.data(), v.attributes.size()}](vk::CommandBuffer cmdbuf) {
@@ -3429,16 +3451,23 @@ void Rasterizer::EmitVertexBuffers() {
         });
         return;
     }
-    const size_t n_bind = v.bindings.size();
-    const size_t n_attr = v.attributes.size();
-    scheduler.ReserveRecordData(
-        n_bind * sizeof(v.bindings[0]) + n_attr * sizeof(v.attributes[0]) +
-        num_buffers * (sizeof(vk::Buffer) + 3 * sizeof(vk::DeviceSize)) + 192);
     if (dynamic_input) {
-        auto* b_dst = scheduler.AllocateRecordArray<vk::VertexInputBindingDescription2EXT>(n_bind);
-        if (n_bind) std::memcpy(b_dst, v.bindings.data(), n_bind * sizeof(v.bindings[0]));
-        auto* a_dst = scheduler.AllocateRecordArray<vk::VertexInputAttributeDescription2EXT>(n_attr);
-        if (n_attr) std::memcpy(a_dst, v.attributes.data(), n_attr * sizeof(v.attributes[0]));
+        if (!bind_vi && num_buffers == 0) {
+            return;
+        }
+        const size_t n_bind = bind_vi ? v.bindings.size() : 0;
+        const size_t n_attr = bind_vi ? v.attributes.size() : 0;
+        scheduler.ReserveRecordData(
+            n_bind * sizeof(v.bindings[0]) + n_attr * sizeof(v.attributes[0]) +
+            num_buffers * (sizeof(vk::Buffer) + sizeof(vk::DeviceSize)) + 192);
+        vk::VertexInputBindingDescription2EXT* b_dst = nullptr;
+        vk::VertexInputAttributeDescription2EXT* a_dst = nullptr;
+        if (bind_vi) {
+            b_dst = scheduler.AllocateRecordArray<vk::VertexInputBindingDescription2EXT>(n_bind);
+            if (n_bind) std::memcpy(b_dst, v.bindings.data(), n_bind * sizeof(v.bindings[0]));
+            a_dst = scheduler.AllocateRecordArray<vk::VertexInputAttributeDescription2EXT>(n_attr);
+            if (n_attr) std::memcpy(a_dst, v.attributes.data(), n_attr * sizeof(v.attributes[0]));
+        }
         const std::span<const vk::VertexInputBindingDescription2EXT> bindings{b_dst, n_bind};
         const std::span<const vk::VertexInputAttributeDescription2EXT> attributes{a_dst, n_attr};
         if (num_buffers == 0) {
@@ -3451,15 +3480,22 @@ void Rasterizer::EmitVertexBuffers() {
         auto* off_dst = scheduler.AllocateRecordArray<vk::DeviceSize>(num_buffers);
         std::memcpy(buf_dst, v.host_buffers.data(), num_buffers * sizeof(vk::Buffer));
         std::memcpy(off_dst, v.host_offsets.data(), num_buffers * sizeof(vk::DeviceSize));
-        scheduler.Record([bindings, attributes, num_buffers, buf_dst, off_dst](vk::CommandBuffer cmdbuf) {
-            cmdbuf.setVertexInputEXT(bindings, attributes);
-            cmdbuf.bindVertexBuffers(0, num_buffers, buf_dst, off_dst);
-        });
+        if (bind_vi) {
+            scheduler.Record([bindings, attributes, num_buffers, buf_dst, off_dst](vk::CommandBuffer cmdbuf) {
+                cmdbuf.setVertexInputEXT(bindings, attributes);
+                cmdbuf.bindVertexBuffers(0, num_buffers, buf_dst, off_dst);
+            });
+        } else {
+            scheduler.Record([num_buffers, buf_dst, off_dst](vk::CommandBuffer cmdbuf) {
+                cmdbuf.bindVertexBuffers(0, num_buffers, buf_dst, off_dst);
+            });
+        }
         return;
     }
     if (num_buffers == 0) {
         return;
     }
+    scheduler.ReserveRecordData(num_buffers * (sizeof(vk::Buffer) + 3 * sizeof(vk::DeviceSize)) + 192);
     auto* buf_dst = scheduler.AllocateRecordArray<vk::Buffer>(num_buffers);
     auto* off_dst = scheduler.AllocateRecordArray<vk::DeviceSize>(num_buffers);
     auto* sz_dst = scheduler.AllocateRecordArray<vk::DeviceSize>(num_buffers);
@@ -3614,6 +3650,9 @@ void Rasterizer::BindIndexBuffer(u32 index_offset) {
 }
 
 void Rasterizer::EmitIndexBuffer() {
+    if (!scheduler.ShouldBindIndexBuffer(index_bind.handle, index_bind.offset, index_bind.type)) {
+        return;
+    }
     scheduler.Record([handle = index_bind.handle, offset = index_bind.offset,
                       type = index_bind.type](vk::CommandBuffer cmdbuf) {
         cmdbuf.bindIndexBuffer(handle, offset, type);

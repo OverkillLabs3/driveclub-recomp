@@ -5,6 +5,7 @@
 
 #include <bitset>
 #include <cstring>
+#include <xxhash.h>
 
 #include "common/types.h"
 #include "shader_recompiler/backend/bindings.h"
@@ -279,9 +280,11 @@ struct StageSpecializationKey {
     boost::container::small_vector<u8, 1024> bytes;
     RuntimeInfo runtime_info{};
     Backend::Bindings start{};
+    u64 hash = 0;
 
     bool operator==(const StageSpecializationKey& other) const {
-        return start == other.start && runtime_info == other.runtime_info && bytes.size() == other.bytes.size() &&
+        return hash == other.hash && start == other.start && runtime_info == other.runtime_info &&
+               bytes.size() == other.bytes.size() &&
                std::memcmp(bytes.data(), other.bytes.data(), bytes.size()) == 0;
     }
 
@@ -290,12 +293,25 @@ struct StageSpecializationKey {
     }
 
     void Build(const Info& info, const RuntimeInfo& runtime_info_, Backend::Bindings start_) {
-        bytes.clear();
         runtime_info = runtime_info_;
         start = start_;
-        const auto put = [this](const auto& value) {
-            const auto* raw = reinterpret_cast<const u8*>(&value);
-            bytes.insert(bytes.end(), raw, raw + sizeof(value));
+        const auto* fetch = Gcn::ParseFetchShaderPtr(info);
+        const bool is_vs = info.sw_stage == SwStage::Vertex;
+        size_t total = sizeof(u8);
+        if (fetch) {
+            total += sizeof(fetch->size) + sizeof(fetch->vertex_offset_sgpr) +
+                     sizeof(fetch->instance_offset_sgpr) + sizeof(u32) +
+                     fetch->attributes.size() *
+                         (sizeof(Gcn::VertexAttribute) + (is_vs ? sizeof(AmdGpu::Buffer) : 0));
+        }
+        total += info.buffers.size() * sizeof(AmdGpu::Buffer) +
+                 (info.images.size() + info.fmasks.size()) * (sizeof(AmdGpu::Image) + sizeof(u8)) +
+                 info.samplers.size() * sizeof(AmdGpu::Sampler);
+        bytes.resize(total, boost::container::default_init);
+        u8* dst = bytes.data();
+        const auto put = [&dst](const auto& value) {
+            std::memcpy(dst, &value, sizeof(value));
+            dst += sizeof(value);
         };
         const auto buffer = [&](AmdGpu::Buffer sharp) {
             sharp.base_address = 0;
@@ -308,8 +324,7 @@ struct StageSpecializationKey {
             put(sharp);
             put(valid);
         };
-        const auto fetch = Gcn::ParseFetchShader(info);
-        put(u8(fetch.has_value()));
+        put(u8(fetch != nullptr));
         if (fetch) {
             put(fetch->size);
             put(fetch->vertex_offset_sgpr);
@@ -318,7 +333,7 @@ struct StageSpecializationKey {
             for (const auto& attrib : fetch->attributes) {
                 put(attrib);
             }
-            if (info.sw_stage == SwStage::Vertex) {
+            if (is_vs) {
                 for (const auto& attrib : fetch->attributes) {
                     buffer(attrib.GetSharp(info));
                 }
@@ -336,6 +351,7 @@ struct StageSpecializationKey {
         for (const auto& desc : info.samplers) {
             put(desc.GetSharp(info));
         }
+        hash = XXH3_64bits(bytes.data(), total);
     }
 };
 

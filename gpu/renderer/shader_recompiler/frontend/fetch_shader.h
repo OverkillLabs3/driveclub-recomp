@@ -75,6 +75,9 @@ struct FetchShaderData {
 
 const u32* GetFetchShaderCode(const Info& info, u32 sgpr_base);
 
+/// Thread-local cached pointer (valid until the next ParseFetchShaderPtr call on this thread).
+const FetchShaderData* ParseFetchShaderPtr(const Shader::Info& info);
+
 std::optional<FetchShaderData> ParseFetchShader(const Shader::Info& info);
 
 } // namespace Shader::Gcn
