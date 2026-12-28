@@ -50,18 +50,19 @@ void Pipeline::BindResources(std::span<vk::WriteDescriptorSet> set_writes,
     const auto stage_flags = IsCompute() ? vk::ShaderStageFlagBits::eCompute : AllGraphicsStageBits;
     const vk::PipelineLayout layout = *pipeline_layout;
     const Shader::PushData push = Vr::Multiview::Adjust(push_data, IsCompute()); // VR multiview: the eyes
-    scheduler.Record([layout, stage_flags, push](vk::CommandBuffer cmdbuf) {
-        cmdbuf.pushConstants(layout, stage_flags, 0u, sizeof(push), &push);
-    });
 
-    // Bind descriptor set.
+    // Bind descriptor set (fused with pushConstants into one Record() command).
     if (set_writes.empty()) {
+        scheduler.Record([layout, stage_flags, push](vk::CommandBuffer cmdbuf) {
+            cmdbuf.pushConstants(layout, stage_flags, 0u, sizeof(push), &push);
+        });
         return;
     }
 
     if (uses_push_descriptors) {
         if (!scheduler.IsRecordingDeferred()) {
             scheduler.Record([&](vk::CommandBuffer cmdbuf) {
+                cmdbuf.pushConstants(layout, stage_flags, 0u, sizeof(push), &push);
                 cmdbuf.pushDescriptorSetKHR(bind_point, layout, 0, set_writes);
             });
             return;
@@ -83,7 +84,7 @@ void Pipeline::BindResources(std::span<vk::WriteDescriptorSet> set_writes,
         const size_t bytes = set_writes.size() * sizeof(vk::WriteDescriptorSet) +
                              num_buffers * sizeof(vk::DescriptorBufferInfo) +
                              num_images * sizeof(vk::DescriptorImageInfo) +
-                             num_views * sizeof(vk::BufferView) + 128;
+                             num_views * sizeof(vk::BufferView) + sizeof(push) + 256;
         // a shader can bind descriptor arrays far larger than one recording chunk
         // (128 KiB). Those writes and their infos are owned by the command on the heap.
         if (bytes + 1024 > RecordChunk::Capacity) {
@@ -114,7 +115,8 @@ void Pipeline::BindResources(std::span<vk::WriteDescriptorSet> set_writes,
                     write.pTexelBufferView = heap->texel_views[i].data();
                 }
             }
-            scheduler.Record([bind_point, layout, heap](vk::CommandBuffer cmdbuf) {
+            scheduler.Record([layout, stage_flags, push, bind_point, heap](vk::CommandBuffer cmdbuf) {
+                cmdbuf.pushConstants(layout, stage_flags, 0u, sizeof(push), &push);
                 cmdbuf.pushDescriptorSetKHR(bind_point, layout, 0, heap->writes);
             });
             return;
@@ -157,7 +159,8 @@ void Pipeline::BindResources(std::span<vk::WriteDescriptorSet> set_writes,
             }
         }
         const std::span<const vk::WriteDescriptorSet> writes{patched, set_writes.size()};
-        scheduler.Record([bind_point, layout, writes](vk::CommandBuffer cmdbuf) {
+        scheduler.Record([layout, stage_flags, push, bind_point, writes](vk::CommandBuffer cmdbuf) {
+            cmdbuf.pushConstants(layout, stage_flags, 0u, sizeof(push), &push);
             cmdbuf.pushDescriptorSetKHR(bind_point, layout, 0, writes);
         });
         return;
@@ -169,7 +172,8 @@ void Pipeline::BindResources(std::span<vk::WriteDescriptorSet> set_writes,
         set_write.dstSet = desc_set;
     }
     instance.GetDevice().updateDescriptorSets(set_writes, {});
-    scheduler.Record([bind_point, layout, desc_set](vk::CommandBuffer cmdbuf) {
+    scheduler.Record([layout, stage_flags, push, bind_point, desc_set](vk::CommandBuffer cmdbuf) {
+        cmdbuf.pushConstants(layout, stage_flags, 0u, sizeof(push), &push);
         cmdbuf.bindDescriptorSets(bind_point, layout, 0, desc_set, {});
     });
 }

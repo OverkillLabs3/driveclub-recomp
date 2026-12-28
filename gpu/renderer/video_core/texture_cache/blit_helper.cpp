@@ -143,6 +143,7 @@ void BlitHelper::ReinterpretColorAsMsDepth(u32 width, u32 height, u32 num_sample
         cmdbuf.setScissorWithCount(scissor);
         cmdbuf.draw(3, 1, 0, 0);
     });
+    scheduler.InvalidateBoundState(); // the next draw binds its own pipeline and vertex input again
 
     scheduler.EndRendering();
     scheduler.GetDynamicState().Invalidate();
@@ -243,6 +244,7 @@ void BlitHelper::ReinterpretMsDepthAsColor(u32 width, u32 height, vk::Format src
         cmdbuf.setScissorWithCount(scissor);
         cmdbuf.draw(3, 1, 0, 0);
     });
+    scheduler.InvalidateBoundState(); // the next draw binds its own pipeline and vertex input again
 
     scheduler.EndRendering();
     scheduler.GetDynamicState().Invalidate();
@@ -342,6 +344,7 @@ void BlitHelper::CopyBetweenMsImages(u32 width, u32 height, u32 num_samples,
         cmdbuf.setScissorWithCount(scissor);
         cmdbuf.draw(3, 1, 0, 0);
     });
+    scheduler.InvalidateBoundState(); // the next draw binds its own pipeline and vertex input again
 
     scheduler.EndRendering();
     scheduler.GetDynamicState().Invalidate();
@@ -410,6 +413,7 @@ void BlitHelper::CopyDepthToColor(u32 width, u32 height, vk::Format depth_format
         cmdbuf.setScissorWithCount(scissor);
         cmdbuf.draw(3, 1, 0, 0);
     });
+    scheduler.InvalidateBoundState(); // the next draw binds its own pipeline and vertex input again
 
     scheduler.EndRendering();
     scheduler.GetDynamicState().Invalidate();

@@ -781,6 +781,73 @@ public:
         return dynamic_state;
     }
 
+    void InvalidateBoundState() noexcept {
+        bound_gfx_pipeline = vk::Pipeline{};
+        bound_idx_valid = false;
+        bound_vi_valid = false;
+    }
+
+    bool ShouldBindGraphicsPipeline(vk::Pipeline pipe) noexcept {
+        static const bool dedup = [] {
+            const char* e = std::getenv("DC_DEDUP_BINDS");
+            return !(e && e[0] == '0');
+        }();
+        if (!dedup) return true;
+        if (bound_gfx_pipeline == pipe) return false;
+        bound_gfx_pipeline = pipe;
+        return true;
+    }
+
+    bool ShouldBindIndexBuffer(vk::Buffer buf, vk::DeviceSize off, vk::IndexType type) noexcept {
+        static const bool dedup = [] {
+            const char* e = std::getenv("DC_DEDUP_BINDS");
+            return !(e && e[0] == '0');
+        }();
+        if (!dedup) return true;
+        if (bound_idx_valid && bound_idx_buf == buf && bound_idx_off == off &&
+            bound_idx_type == type) {
+            return false;
+        }
+        bound_idx_valid = true;
+        bound_idx_buf = buf;
+        bound_idx_off = off;
+        bound_idx_type = type;
+        return true;
+    }
+
+    bool ShouldSetVertexInput(std::span<const vk::VertexInputBindingDescription2EXT> bindings,
+                              std::span<const vk::VertexInputAttributeDescription2EXT> attrs) noexcept {
+        static const bool dedup = [] {
+            const char* e = std::getenv("DC_DEDUP_BINDS");
+            return !(e && e[0] == '0');
+        }();
+        if (!dedup) return true;
+        if (bindings.size() > bound_vi_bindings.size() || attrs.size() > bound_vi_attrs.size()) {
+            bound_vi_valid = false;
+            return true;
+        }
+        if (bound_vi_valid && bound_vi_nb == bindings.size() && bound_vi_na == attrs.size() &&
+            (bound_vi_nb == 0 ||
+             std::memcmp(bound_vi_bindings.data(), bindings.data(),
+                         bound_vi_nb * sizeof(bindings[0])) == 0) &&
+            (bound_vi_na == 0 ||
+             std::memcmp(bound_vi_attrs.data(), attrs.data(),
+                         bound_vi_na * sizeof(attrs[0])) == 0)) {
+            return false;
+        }
+        bound_vi_nb = static_cast<u32>(bindings.size());
+        bound_vi_na = static_cast<u32>(attrs.size());
+        if (bound_vi_nb) {
+            std::memcpy(bound_vi_bindings.data(), bindings.data(),
+                        bound_vi_nb * sizeof(bindings[0]));
+        }
+        if (bound_vi_na) {
+            std::memcpy(bound_vi_attrs.data(), attrs.data(), bound_vi_na * sizeof(attrs[0]));
+        }
+        bound_vi_valid = true;
+        return true;
+    }
+
     /// Returns the current command buffer for recording on the calling thread. With threaded
     /// recording this first waits until all commands passed to Record() are recorded, then
     /// records directly (Record() included, so callers may mix both) until the next
@@ -795,6 +862,7 @@ public:
         // a caller that takes the raw command buffer may record into it. Conservative:
         // over-approximating only keeps the Reflex boundary flush, never drops recorded work.
         has_recorded_work = true;
+        InvalidateBoundState();
         return current_cmdbuf;
     }
 
@@ -1004,6 +1072,16 @@ private:
     Semaphore work_semaphore;
     CommandPool command_pool;
     DynamicState dynamic_state;
+    vk::Pipeline bound_gfx_pipeline{};
+    vk::Buffer bound_idx_buf{};
+    vk::DeviceSize bound_idx_off{};
+    vk::IndexType bound_idx_type{};
+    bool bound_idx_valid = false;
+    bool bound_vi_valid = false;
+    u32 bound_vi_nb = 0;
+    u32 bound_vi_na = 0;
+    std::array<vk::VertexInputBindingDescription2EXT, 32> bound_vi_bindings{};
+    std::array<vk::VertexInputAttributeDescription2EXT, 32> bound_vi_attrs{};
     SubmitFunc on_submit{};
     vk::CommandBuffer current_cmdbuf;
     /// the recording identity state machine (see vk_reflex.h). It applies an accepted

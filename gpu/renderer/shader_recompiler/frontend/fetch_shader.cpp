@@ -49,9 +49,9 @@ const u32* GetFetchShaderCode(const Info& info, u32 sgpr_base) {
     return code;
 }
 
-std::optional<FetchShaderData> ParseFetchShader(const Shader::Info& info) {
+const FetchShaderData* ParseFetchShaderPtr(const Shader::Info& info) {
     if (!info.has_fetch_shader) {
-        return std::nullopt;
+        return nullptr;
     }
 
     const auto* code = GetFetchShaderCode(info, info.fetch_shader_sgpr_base);
@@ -64,10 +64,21 @@ std::optional<FetchShaderData> ParseFetchShader(const Shader::Info& info) {
         FetchShaderData data;
     };
     thread_local std::unordered_map<const u32*, CachedParse> cache;
-    if (const auto it = cache.find(code);
-        !DcToggle::Disabled(DcToggle::FetchShaderCache) && it != cache.end() &&
-        std::memcmp(code, it->second.code.data(), it->second.code.size() * sizeof(u32)) == 0) {
-        return it->second.data;
+    thread_local const u32* last_code = nullptr;
+    thread_local const CachedParse* last_entry = nullptr;
+    const bool use_cache = !DcToggle::Disabled(DcToggle::FetchShaderCache);
+    if (use_cache) {
+        if (code == last_code && last_entry &&
+            std::memcmp(code, last_entry->code.data(), last_entry->code.size() * sizeof(u32)) == 0) {
+            return &last_entry->data;
+        }
+        if (const auto it = cache.find(code);
+            it != cache.end() &&
+            std::memcmp(code, it->second.code.data(), it->second.code.size() * sizeof(u32)) == 0) {
+            last_code = code;
+            last_entry = &it->second;
+            return &it->second.data;
+        }
     }
 
     FetchShaderData data{};
@@ -129,9 +140,21 @@ std::optional<FetchShaderData> ParseFetchShader(const Shader::Info& info) {
 
     if (cache.size() >= 4096) {
         cache.clear();
+        last_code = nullptr;
+        last_entry = nullptr;
     }
-    cache[code] = CachedParse{std::vector<u32>(code, code_slice.position()), data};
-    return data;
+    auto& entry = cache[code];
+    entry = CachedParse{std::vector<u32>(code, code_slice.position()), std::move(data)};
+    last_code = code;
+    last_entry = &entry;
+    return &entry.data;
+}
+
+std::optional<FetchShaderData> ParseFetchShader(const Shader::Info& info) {
+    if (const auto* ptr = ParseFetchShaderPtr(info)) {
+        return *ptr;
+    }
+    return std::nullopt;
 }
 
 } // namespace Shader::Gcn
